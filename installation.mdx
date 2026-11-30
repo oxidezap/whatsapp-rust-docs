@@ -106,11 +106,13 @@ The `waproto` crate has its own feature flags:
 
 | Feature | Description | Included by default |
 |---------|-------------|-----------------|
-| `serde-deserialize` | Adds `Deserialize` derive and `#[serde(default)]` to all protobuf types | ❌ No |
+| `serde-deserialize` | Enables JSON deserialization for owned protobuf messages, enums, and oneofs | ❌ No |
 | `serde-snake-case` | Reads lowercase protobuf enum names (implies `serde-deserialize`) | ❌ No |
 | `serde-enum-repr` | Enums (de)serialize as their numeric repr instead of the variant name — what the JS/WASM bridge and camelCase serializer expect | ❌ No |
 
-`build.rs` always runs and writes `generated-whatsapp.rs` to `OUT_DIR` — you do not need any feature flag for normal builds. All protobuf types derive `Serialize` by default. Enable `serde-deserialize` when you need to parse protobuf types from JSON (e.g., in a WASM bridge). Enable `serde-snake-case` when your JSON uses lowercase protobuf enum names. For example, `ANDROID_TABLET` reads as `android_tablet`.
+The build script writes `generated-whatsapp.rs` to `OUT_DIR`. Owned protobuf types implement `Serialize` by default. Convert a generated view such as `MessageView` to an owned message with `to_owned_message()` before serializing.
+
+Use `serde-deserialize` alone to save and reload JSON with the standard protobuf enum names. With `serde-snake-case`, the reader expects `"android_tablet"` even though the writer emits `"ANDROID_TABLET"`. Use that feature for input from a producer that emits lowercase enum names. See [Serde support](/api/waproto#serde-support).
 
 ```toml Cargo.toml
 [dependencies]

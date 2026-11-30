@@ -302,18 +302,7 @@ impl NoiseSocket {
 
 ### Auto-Reconnection
 
-The client implements robust reconnection handling with stream error awareness:
-
-```rust
-// Client fields for connection and reconnection management
-is_connected: Arc<AtomicBool>,                    // Lock-free connection state (Acquire/Release)
-pub enable_auto_reconnect: Arc<AtomicBool>,       // Toggle auto-reconnect
-pub auto_reconnect_errors: Arc<AtomicU32>,        // Error count for backoff
-pub(crate) expected_disconnect: Arc<AtomicBool>,  // Expected vs unexpected
-pub(crate) connection_generation: Arc<AtomicU64>, // Detect stale tasks
-```
-
-The `is_connected` field uses an `AtomicBool` to track whether the noise socket is established. This avoids a TOCTOU race that previously occurred when `try_lock()` on the noise socket mutex failed under contention, causing false-negative connection checks and silent ack drops.
+`is_socket_connected()` reads a bit in the atomic session status. The status also tracks login and readiness. See [connection state tracking](/advanced/websocket-handling#connection-state-tracking).
 
 **Connection timeout:** Both the transport connection and version fetch are wrapped in a 20-second timeout (`TRANSPORT_CONNECT_TIMEOUT`), matching WhatsApp Web's MQTT and DGW defaults. This prevents dead networks from blocking on the OS TCP SYN timeout (~60-75s). Both operations run in parallel via `tokio::join!`.
 
@@ -346,7 +335,7 @@ pub(crate) connection_publish: Mutex<()>,             // Serializes pause()'s te
 3. The final refusal-check-and-publish in the connect graph and `pause()`'s own capture of what it is tearing down share the `connection_publish` mutex. A `pause()` can therefore never read "no connection" from an attempt one statement away from publishing one.
 4. `pause_teardown_pending` is a one-shot fact, not a live re-read of `paused`. It's set by whichever path ends the connection — the run loop's `ConnectError::Paused` branch, or `pause()` itself — so a `resume()` landing in the gap between the teardown starting and the run loop noticing does not leave the loop believing the ending connection deserves the ordinary Fibonacci penalty.
 5. `resume()` is synchronous and deliberately does not wait on a `pause()` still in flight. That teardown ends in an untimed socket close, and queuing behind it would make "come back on my word" hostage to an unresponsive transport. `resume()` just clears `paused`, fires `pause_state_notifier`, and lets the run loop reconnect immediately.
-6. The `enable_auto_reconnect` check in `run()`'s post-connection logic runs *before* the `pause_teardown_pending`/`paused` check that would otherwise park the loop. So if `enable_auto_reconnect` was already `false` when `pause()` ended a connection (or interrupted an in-flight attempt), the loop takes the auto-reconnect-disabled branch instead: it calls `stop_supervision_loop()` and exits for good, the same as an ordinary auto-reconnect-disabled disconnect. `is_terminal()` reads that combination (`!enable_auto_reconnect && !is_running && !is_connected`) as terminal, so the "not terminal" guarantee in the overview above holds only while `enable_auto_reconnect` stays set.
+6. The `enable_auto_reconnect` check in `run()`'s post-connection logic runs *before* the `pause_teardown_pending`/`paused` check that would otherwise park the loop. So if `enable_auto_reconnect` was already `false` when `pause()` ended a connection (or interrupted an in-flight attempt), the loop takes the auto-reconnect-disabled branch instead: it calls `stop_supervision_loop()` and exits for good, the same as an ordinary auto-reconnect-disabled disconnect. `is_terminal()` reads that combination (`!enable_auto_reconnect && !is_running && !is_socket_connected()`) as terminal, so the "not terminal" guarantee in the overview above holds only while `enable_auto_reconnect` stays set.
 
 **What paused reachability means:** `pause()` publishes the `paused` flag *before* it flushes and closes the socket. `can_reach_server()`, `wait_for_socket_ready()`, and `wait_for_session_ready()`/`is_fully_ready()` all treat a paused client as unreachable for that whole teardown window, not just once the socket is actually down — otherwise a caller could be handed the very connection the application just asked to close. `await_connection` is the one place that deliberately keeps waiting through a pause rather than giving up. It already waits out a 900s backoff the same way. Nothing on the next connection re-issues a consumer's task, so giving up early would drop the work instead of merely deferring it.
 
@@ -361,7 +350,7 @@ When a connection is lost or `disconnect()` is called, `cleanup_connection_state
 | Resource | Action | Reason |
 |----------|--------|--------|
 | Transport, events, noise socket | Set to `None` | Release connection resources |
-| `is_connected` | Set to `false` (Release ordering) | After socket is `None` so no task sees connected with a cleared socket |
+| Socket-connected status | Cleared with release ordering before draining attached subsystems or removing the socket | Prevents an in-flight call setup from registering on the retired connection |
 | `chat_lanes` | Invalidated | Drop per-chat queue senders so workers exit via channel close — prevents stale workers from the old connection surviving reconnects with outdated signal/crypto state |
 | `pending_retries` | Cleared | Stale keys from detached scope guard cleanup would otherwise suppress the first retry after reconnect |
 | `pending_lid_refreshes` | **Deliberately not cleared** | A `scopeguard` releases each key on drop as well as on completion. A refresh whose query dies with the socket already frees its own key, so there is nothing stale left to sweep. Clearing the set here would instead drop a reservation belonging to a live task: a refresh spanning a reconnect would release a key the new connection had since taken. The next `<ack refresh_lid="true">` for that peer would then fire a duplicate outbound `LidQuerySpec` re-resolve — the duplicate the set exists to prevent ([#1313](https://github.com/oxidezap/whatsapp-rust/pull/1313)) |

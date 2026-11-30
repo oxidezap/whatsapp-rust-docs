@@ -651,7 +651,7 @@ Most generated enum fields are closed. An unrecognized wire value is discarded. 
 
 | Feature | Description | Implies |
 |---|---|---|
-| `serde-deserialize` | Adds `#[derive(serde::Deserialize)]` and `#[serde(default)]` to all types. Use when you need to parse protobuf types from JSON. | — |
+| `serde-deserialize` | Enables JSON deserialization for owned messages, enums, and oneofs. Owned message structs use Serde defaults for missing fields. | — |
 | `serde-snake-case` | Reads lowercase protobuf enum names. Serialize output is unchanged. | `serde-deserialize` |
 | `serde-enum-repr` | Enums (de)serialize as their numeric repr instead of the variant name — what the JS/WASM bridge and camelCase serializer expect. | — |
 
@@ -661,9 +661,9 @@ The `generate` feature was removed in [#836](https://github.com/oxidezap/whatsap
 
 ## Serde support
 
-All generated types derive `serde::Serialize` by default. Deserialization and lowercase enum names require optional feature flags (`serde-deserialize` and `serde-snake-case` above).
+Generated owned messages, enums, and oneofs implement `serde::Serialize` by default. For a borrowed message view, call `to_owned_message()` before serializing. Enable `serde-deserialize` to read JSON.
 
-Enable them in your `Cargo.toml`:
+To read lowercase enum names, enable `serde-snake-case` in Cargo.toml.
 
 ```toml
 [dependencies]
@@ -672,7 +672,7 @@ waproto = { version = "0.8", features = ["serde-snake-case"] }
 
 ### Default behavior (no feature flags)
 
-All types derive `Serialize` only:
+An owned protobuf message implements `Serialize` with the default features.
 
 ```rust
 #[derive(Clone, PartialEq, Default)]
@@ -691,7 +691,7 @@ println!("Message: {}", json);
 
 ### With `serde-deserialize`
 
-All types also derive `Deserialize` with `#[serde(default)]`, matching protobuf semantics where missing fields use default values:
+Owned message structs derive `Deserialize` and use `#[serde(default)]` for missing fields.
 
 ```rust
 #[derive(serde::Serialize)]
@@ -714,7 +714,7 @@ assert_eq!(platform, PlatformType::ANDROID_TABLET);
 ```
 
 <Note>
-  Use the same enum naming rules in every JSON producer that sends data to a consumer built with `serde-snake-case`.
+  With string enums, a build with `serde-snake-case` rejects the uppercase enum names it writes. Use `serde-deserialize` alone to save and reload JSON with the standard enum names.
 </Note>
 
 ## waproto::tags

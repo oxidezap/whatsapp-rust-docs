@@ -465,7 +465,7 @@ The ceiling does not shrink a single frame that is already too big. The first jo
 
 The whole batch shares the fate of its one `transport.send()` call. A crypto or framing error is detected before any byte reaches the wire. It leaves the write counter untouched. Only the offending job's caller sees the error — every frame already encrypted into the buffer still goes out, because the peer's counters must stay contiguous.
 
-A transport error is different: the peer may have partially or fully received the write, so you can't tell which frames landed. The sender poisons itself, and every waiter in the batch is told the send was lost. `EncryptSendError` owns a boxed error cause, which isn't `Clone`, so you can't hand each waiter its own copy of the real cause. Instead every waiter gets its own `EncryptSendError` (kind `Transport`) so `SendResult` stays `Result<(), EncryptSendError>` for every caller, and each one's `cause()` wraps the same shared `Arc<EncryptSendError>` via a small `SharedSendFailure` type — so all of them can still downcast to the one real cause instead of a re-worded copy.
+A failed transport write can leave the peer with any portion of the batch. The sender poisons the connection and returns a transport error to each waiter. For a batch with multiple waiters, each `EncryptSendError` uses a private `SharedSendFailure` as its immediate cause. Follow the source chain to reach the shared transport error before downcasting. [Batched error handling in v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/socket/noise_socket.rs#L409-L428)
 
 A batch that coalesces more than one frame logs at debug level (`noise: coalesced {n} frames into one {bytes}-byte write`) — the only externally visible sign that batching happened.
 
@@ -888,7 +888,6 @@ Frame decryption is always sequential (noise protocol counter ordering), but nod
 | `message` | Inline | Preserves arrival order for per-chat queues (MessageHandler just enqueues + ACKs; heavy crypto runs in queue workers) |
 | `ib` | Inline | Ensures offline sync tracking (expected count) is set up before offline messages are processed |
 | Everything else | Spawned concurrently | Maximizes parallelism for non-ordering-sensitive stanzas |
-```
 
 ### 3. Send message
 
@@ -907,31 +906,10 @@ impl Client {
 ```
 
 The `marshal_auto` function automatically selects an appropriate buffer capacity based on the node's characteristics. For nodes exceeding certain thresholds (24+ attributes, 64+ children, or 8KB+ scalar content), it pre-estimates the capacity to avoid reallocations. For typical small nodes, it uses the default 1024-byte capacity. This replaces the previous manual `Vec::with_capacity(1024)` + `marshal_to` pattern.
-```
 
 ### 4. Disconnect
 
-On disconnect, `cleanup_connection_state()` runs exactly once, after the message loop exits. As of PR #1258 that call site is the shared `drive_connection()` helper, used by both `run()`'s loop body and [`Connection::read_until_disconnected()`](/api/client#connection) — so the reset below happens the same way whether `run()` or a direct `connect()` drove the connection:
-
-```rust
-impl Client {
-    async fn cleanup_connection_state(&self) {
-        self.shutdown_notifier.notify(usize::MAX);
-        *self.transport.lock().await = None;
-        *self.noise_socket.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        self.is_connected.store(false, Ordering::Release);
-
-        // Drop per-chat lane senders so workers exit via channel close.
-        // Without this, stale workers from the old connection survive reconnects
-        // holding outdated signal/crypto state.
-        self.chat_lanes.invalidate_all();
-
-        // Clear signal cache, pending retries, IQ waiters, offline sync state...
-    }
-}
-```
-
-Key cleanup actions include invalidating chat lanes (so stale message processing workers don't survive with outdated crypto state), clearing the signal cache, draining IQ response waiters, and resetting offline sync state. See [disconnect cleanup](/concepts/architecture#disconnect-cleanup) for the full list.
+The connection driver cleans up after the read loop exits. Teardown retires the connection before draining VoIP calls. It then takes the transport, event receiver, and Noise socket out of the client before awaiting transport close. See [disconnect cleanup](/concepts/architecture#disconnect-cleanup) for the resources this releases.
 
 <Note>
 **Bounded teardown ([whatsapp-rust#1410](https://github.com/oxidezap/whatsapp-rust/pull/1410)).** Every `transport.disconnect().await` on a teardown path — `disconnect()`, `reconnect()`, `reconnect_immediately()`, `pause()`, and `cleanup_connection_state_inner` — now runs through `Client::close_transport_bounded`, which wraps the close in a `TRANSPORT_CLOSE_TIMEOUT` (2s) and abandons the socket with a `warn!` log if it doesn't finish in time. A close is a network write that shares the transport's sink with every send; on a peer that vanished without a FIN, that write is retried by the kernel until `tcp_retries2` gives up (~15 minutes on Linux). Untimed, one such socket parked the whole teardown — and the run loop behind it — for that long.
@@ -943,26 +921,7 @@ Because `disconnect()` closes the transport itself and `cleanup_connection_state
 
 ### Connection state tracking
 
-The client tracks whether the noise socket is established using a dedicated `AtomicBool` (`is_connected`) rather than probing the noise socket mutex. This design prevents a TOCTOU race where `try_lock()` on the mutex fails due to contention (e.g., during frame encryption), not because the socket is absent — which previously caused `is_socket_connected()` to return `false` on live connections, silently dropping receipt acks.
-
-**State transitions:**
-
-| Event | `is_connected` value | Ordering |
-|-------|---------------------|----------|
-| `connect()` start | `false` | `Relaxed` (reset) |
-| Noise socket stored | `true` | `Release` (after socket is `Some`) |
-| `cleanup_connection_state()` | `false` | `Release` (after socket is `None`) |
-
-The `Release`/`Acquire` ordering ensures that any task reading `is_connected() == true` is guaranteed to see the noise socket as `Some`, and any task reading `false` after cleanup sees the socket as `None`.
-
-```rust
-// Lock-free connection check — never affected by mutex contention
-pub fn is_socket_connected(&self) -> bool {
-    self.is_connected.load(Ordering::Acquire)
-}
-```
-
-This is critical for the keepalive loop and stanza acknowledgment, both of which call `is_socket_connected()` to decide whether to send data. Under the old `try_lock()` approach, concurrent `send_node()` calls holding the mutex would cause false negatives, leading to skipped keepalive pings or dropped ack stanzas.
+`is_socket_connected()` reads the `CONNECTED` bit from the atomic session status with acquire ordering. This check does not need the Noise socket lock. Teardown clears the bit before draining calls or taking the socket out of the client, and the connection can retire immediately after a read. Use [`wait_for_session_ready()`](/api/client#wait_for_session_ready) to wait for authentication and critical sync. [v0.8.0 connection state](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client/lifecycle.rs#L2747-L2755)
 
 ## Error Handling
 
@@ -992,7 +951,7 @@ pub enum EncryptSendErrorKind {
 
 ```
 
-`EncryptSendError` stores its details privately. Call `kind()` for the category and `cause()` for the original cause. `std::error::Error::source()` exposes that same cause in the error chain. For `Poisoned`, the cause reports that a previous transport failure left this connection unusable. A batched transport failure shares one underlying cause across the affected sends.
+`EncryptSendError` stores its details privately. Call `kind()` for the category and `cause()` for the immediate cause, which `std::error::Error::source()` also returns. For a batched write, the immediate cause is a wrapper. Use [`ErrorChainExt::sources()`](/api/errors#error-chain-recovery) or follow `source()` to find a typed transport error. For `Poisoned`, the cause reports that a previous transport failure left the connection unusable.
 
 `is_transport_unavailable()` returns `true` for `Transport`, `ChannelClosed`, **and** `Poisoned` — all three mean the same thing to a caller: stop retrying on this connection and reconnect.
 
@@ -1015,7 +974,7 @@ Both recovery paths are unrecoverable in-band, so the sender task instead poison
 
 `Crypto` and `Framing` errors do **not** poison the sender: both are detected before any byte reaches the wire, so the counter and keystream are untouched and the connection stays usable for the next send.
 
-**Interaction with write batching:** since the sender coalesces several queued frames into one write (see [Write batching](#write-batching-frame-coalescing)), a poisoning transport error fails every frame in that batch, not just one — each waiter gets its own `EncryptSendError` whose `cause()` downcasts to the same shared cause (see above), rather than a separately-worded copy. A crypto/framing error, by contrast, only fails the one job that produced it; every frame already folded into the buffer ahead of it still goes out.
+A failed transport write fails every frame in the batch. A crypto or framing error fails the job that produced it. The sender still writes any frames it had already buffered. See [write batching](#write-batching-frame-coalescing).
 
 ### Stream error handling
 

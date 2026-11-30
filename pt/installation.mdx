@@ -80,11 +80,13 @@ O crate `waproto` tem suas próprias feature flags:
 
 | Feature | Descrição | Incluída por padrão |
 |---------|-----------|---------------------|
-| `serde-deserialize` | Adiciona o derive `Deserialize` e `#[serde(default)]` a todos os tipos protobuf | ❌ Não |
+| `serde-deserialize` | Habilita a leitura de mensagens protobuf, enums e oneofs a partir de JSON | ❌ Não |
 | `serde-snake-case` | Lê nomes de enums protobuf em minúsculas (implica `serde-deserialize`) | ❌ Não |
 | `serde-enum-repr` | Enums são (de)serializados pela representação numérica em vez do nome da variante — o que a ponte JS/WASM e o serializador camelCase esperam | ❌ Não |
 
-O `build.rs` sempre executa e grava `generated-whatsapp.rs` no `OUT_DIR` — nenhuma feature flag é necessária para builds normais. Todos os tipos protobuf derivam `Serialize` por padrão. Habilite `serde-deserialize` quando precisar analisar tipos protobuf a partir de JSON (por exemplo, em uma ponte WASM). Habilite `serde-snake-case` se o JSON usa os nomes dos enums protobuf em minúsculas. Por exemplo, `ANDROID_TABLET` é lido como `android_tablet`.
+O script de build grava `generated-whatsapp.rs` no `OUT_DIR`. Os tipos protobuf que possuem os dados implementam `Serialize` por padrão. Para serializar uma view como `MessageView`, converta-a em uma mensagem com `to_owned_message()`.
+
+Use apenas `serde-deserialize` para salvar e reler JSON com os nomes originais dos enums. Com `serde-snake-case`, a leitura espera `"android_tablet"` e a escrita continua emitindo `"ANDROID_TABLET"`. Use essa feature quando o produtor do JSON envia nomes de enums em minúsculas. Veja o [suporte a Serde](/api/waproto#serde-support).
 
 ```toml Cargo.toml
 [dependencies]
@@ -192,13 +194,13 @@ O processo de build:
 ### Execute o contêiner
 
 ```bash
-docker run -v ./data:/data whatsapp-rust
+docker run -v whatsapp-data:/data whatsapp-rust
 ```
 
-O contêiner usa `/data` como seu diretório de trabalho, então monte um volume lá para persistir seu banco SQLite e dados de sessão entre reinicializações. Para autenticação via pair code, passe a flag `--phone`:
+O volume nomeado `whatsapp-data` mantém o banco SQLite e os dados da sessão entre reinicializações. Se você montar um diretório do host em `/data`, dê permissão de gravação ao UID `65532` usado pelo contêiner. Para parear com um código, passe `--phone`.
 
 ```bash
-docker run -v ./data:/data whatsapp-rust --phone 15551234567
+docker run -v whatsapp-data:/data whatsapp-rust --phone 15551234567
 ```
 
 ### Desligamento gracioso
