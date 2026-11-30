@@ -652,7 +652,7 @@ Most generated enum fields are closed. An unrecognized wire value is discarded. 
 | Feature | Description | Implies |
 |---|---|---|
 | `serde-deserialize` | Adds `#[derive(serde::Deserialize)]` and `#[serde(default)]` to all types. Use when you need to parse protobuf types from JSON. | — |
-| `serde-snake-case` | Accepts snake_case enum variant names during deserialization. Serialize output is unchanged. | `serde-deserialize` |
+| `serde-snake-case` | Reads lowercase protobuf enum names. Serialize output is unchanged. | `serde-deserialize` |
 | `serde-enum-repr` | Enums (de)serialize as their numeric repr instead of the variant name — what the JS/WASM bridge and camelCase serializer expect. | — |
 
 <Note>
@@ -661,7 +661,7 @@ The `generate` feature was removed in [#836](https://github.com/oxidezap/whatsap
 
 ## Serde support
 
-All generated types derive `serde::Serialize` by default. Deserialization and snake_case renaming are behind optional feature flags (`serde-deserialize` and `serde-snake-case` above).
+All generated types derive `serde::Serialize` by default. Deserialization and lowercase enum names require optional feature flags (`serde-deserialize` and `serde-snake-case` above).
 
 Enable them in your `Cargo.toml`:
 
@@ -704,18 +704,17 @@ pub struct Message {
 
 ### With `serde-snake-case`
 
-All types additionally accept snake_case during deserialization. This primarily affects enum and oneof variants, while struct fields are already snake_case. Serialization output remains unchanged.
+When enums use string values, `serde-snake-case` reads lowercase protobuf enum names. For example, `ANDROID_TABLET` reads as `android_tablet` and still serializes as `ANDROID_TABLET`. Struct field names and oneof tags follow their generated Rust spellings. Use `{"button":{"QuickReplyButton":{}}}` for a `TemplateButton` oneof. Add `serde_json = "1"` to run this example.
 
 ```rust
-// Without serde-snake-case: must use SCREAMING_SNAKE_CASE
-let json = r#"{"accountType": "ENTERPRISE"}"#;
+use waproto::prelude::wa::device_props::PlatformType;
 
-// With serde-snake-case: snake_case also accepted
-let json = r#"{"account_type": "enterprise"}"#;
+let platform: PlatformType = serde_json::from_str(r#""android_tablet""#)?;
+assert_eq!(platform, PlatformType::ANDROID_TABLET);
 ```
 
 <Note>
-  The `serde-snake-case` feature is primarily useful for WASM bridge scenarios where JavaScript sends snake_case JSON to the Rust backend. For most Rust-only use cases, you only need the default `Serialize` support.
+  Use the same enum naming rules in every JSON producer that sends data to a consumer built with `serde-snake-case`.
 </Note>
 
 ## waproto::tags
@@ -807,15 +806,21 @@ match (&proto_msg.conversation, proto_msg.image_message.as_option(), proto_msg.v
 
 ### Media Downloads
 
-See [Media Handling](/guides/media-handling) for complete examples.
+Add `whatsapp-rust = "0.8"` to use the SDK's media client. See [media handling](/guides/media-handling) for download limits and storage examples.
 
 ```rust
-use waproto::prelude::*;
-use wacore::download::{Downloadable, MediaType};
+use whatsapp_rust::Client;
+use whatsapp_rust::download::{ClientDownloadError, DownloadLimits};
+use whatsapp_rust::prelude::wa;
 
-if let Some(img) = message.image_message.as_option() {
-    // Use the Downloadable trait to download and decrypt
-    let data = client.download(img, whatsapp_rust::download::DownloadLimits::default()).await?;
+async fn download_image(
+    client: &Client,
+    message: &wa::Message,
+) -> Result<Option<Vec<u8>>, ClientDownloadError> {
+    let Some(image) = message.image_message.as_option() else {
+        return Ok(None);
+    };
+    client.download(image, DownloadLimits::default()).await.map(Some)
 }
 ```
 

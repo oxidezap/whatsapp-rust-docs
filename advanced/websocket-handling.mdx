@@ -465,7 +465,7 @@ The ceiling does not shrink a single frame that is already too big. The first jo
 
 The whole batch shares the fate of its one `transport.send()` call. A crypto or framing error is detected before any byte reaches the wire. It leaves the write counter untouched. Only the offending job's caller sees the error — every frame already encrypted into the buffer still goes out, because the peer's counters must stay contiguous.
 
-A transport error is different: the peer may have partially or fully received the write, so you can't tell which frames landed. The sender poisons itself, and every waiter in the batch is told the send was lost. `EncryptSendError` wraps an `Box<dyn std::error::Error + Send + Sync>`, which isn't `Clone`, so you can't hand each waiter its own copy of the real cause. Instead every waiter gets its own `EncryptSendError` (kind `Transport`) so `SendResult` stays `Result<(), EncryptSendError>` for every caller, and each one's `source` wraps the same shared `Arc<EncryptSendError>` via a small `SharedSendFailure` type — so all of them can still downcast to the one real cause instead of a re-worded copy.
+A transport error is different: the peer may have partially or fully received the write, so you can't tell which frames landed. The sender poisons itself, and every waiter in the batch is told the send was lost. `EncryptSendError` owns a boxed error cause, which isn't `Clone`, so you can't hand each waiter its own copy of the real cause. Instead every waiter gets its own `EncryptSendError` (kind `Transport`) so `SendResult` stays `Result<(), EncryptSendError>` for every caller, and each one's `cause()` wraps the same shared `Arc<EncryptSendError>` via a small `SharedSendFailure` type — so all of them can still downcast to the one real cause instead of a re-worded copy.
 
 A batch that coalesces more than one frame logs at debug level (`noise: coalesced {n} frames into one {bytes}-byte write`) — the only externally visible sign that batching happened.
 
@@ -857,69 +857,20 @@ impl Client {
 
 ### 2. Message loop (read loop)
 
-The `read_messages_loop` runs inline on whichever task drives the connection — `run()`'s loop, or (as of PR #1258) the caller of [`Connection::read_until_disconnected()`](/api/client#connection) — not spawned, so the keepalive loop (which runs in a separate spawned task) is never blocked by frame processing. This eliminates a class of bugs where a long-running batch of frames (e.g., offline sync) could starve the keepalive timer.
+The connection driver awaits `read_messages_loop` inline. The keepalive loop runs on a separate task. The read loop takes the transport event receiver and resolves the Noise socket once before processing frames.
 
 ```rust
-async fn read_messages_loop(self: &Arc<Self>) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let transport_events = self.transport_events.lock().await.take()
-        .ok_or_else(|| std::io::Error::other("Cannot start message loop: not connected"))?;
-    // Noise socket is stable for the lifetime of this loop; resolve once
-    // instead of locking the mutex on every inbound frame.
-    let noise_socket = self.get_noise_socket()
-        .map_err(|_| std::io::Error::other("Cannot start message loop: no noise socket"))?;
-    let mut frame_decoder = FrameDecoder::new();
-
-    loop {
-        futures::select_biased! {
-            _ = self.shutdown_notifier.listen().fuse() => {
-                return Ok(());
-            },
-            event_result = transport_events.recv().fuse() => {
-                match event_result {
-                    Ok(TransportEvent::DataReceived(data)) => {
-                        // Update dead-socket timer on arrival
-                        self.last_data_received.store(Instant::now());
-                        // Consumed here, before any await below: a read the
-                        // transport still shares is copied and released, so the
-                        // node processed further down never keeps a second copy
-                        // of its bytes alive; a read the transport handed over
-                        // outright is adopted without either.
-                        frame_decoder.feed_owned(data);
-
-                        let mut frames_in_batch: u32 = 0;
-                        while let Some(encrypted_frame) = frame_decoder.decode_frame() {
-                            if let Some(node) = self.decrypt_frame(&noise_socket, encrypted_frame) {
-                                // Inline vs spawned processing (see below)
-                                if is_critical(&node) {
-                                    self.process_decrypted_node(node).await;
-                                } else {
-                                    self.runtime.spawn_detached(/* ... */);
-                                }
-                            }
-
-                            // Cooperative yield every N frames
-                            frames_in_batch += 1;
-                            if frames_in_batch.is_multiple_of(self.runtime.yield_frequency()) {
-                                if let Some(yield_fut) = self.runtime.yield_now() {
-                                    yield_fut.await;
-                                }
-                            }
-                        }
-
-                        // Refresh timestamp after batch so keepalive sees
-                        // batch completion time, not just arrival time
-                        if frames_in_batch > 1 {
-                            self.last_data_received.store(Instant::now());
-                        }
-                    },
-                    Ok(TransportEvent::Disconnected) | Err(_) => { /* handle disconnect */ }
-                    _ => {}
-                }
-            }
-        }
-    }
-}
+pub(crate) async fn read_messages_loop(
+    self: &Arc<Self>,
+) -> Result<ReadLoopExit, ReadLoopError>
 ```
+
+- If the transport receiver or Noise socket is missing, the loop returns `Err(ReadLoopError::NotStarted(..))`.
+- A shutdown signal or an expected disconnect returns `Ok(ReadLoopExit::Expected)`.
+- A clean close from the server returns `Ok(ReadLoopExit::ServerRecycle(reason))` and allows the driver to reconnect.
+- An unexpected transport failure returns `Err(ReadLoopError::Transport(reason))`. An event channel that closes without reporting a reason returns `Err(ReadLoopError::ChannelClosed)` when the disconnect was unexpected.
+
+See the [v0.8.0 read loop](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client/node_io.rs).
 
 **Key design decisions:**
 
@@ -992,7 +943,7 @@ Because `disconnect()` closes the transport itself and `cleanup_connection_state
 
 ### Connection state tracking
 
-The client tracks whether the noise socket is established using a dedicated `AtomicBool` (`is_connected`) rather than probing the noise socket mutex. This design prevents a TOCTOU race where `try_lock()` on the mutex fails due to contention (e.g., during frame encryption), not because the socket is absent — which previously caused `is_connected()` to return `false` on live connections, silently dropping receipt acks.
+The client tracks whether the noise socket is established using a dedicated `AtomicBool` (`is_connected`) rather than probing the noise socket mutex. This design prevents a TOCTOU race where `try_lock()` on the mutex fails due to contention (e.g., during frame encryption), not because the socket is absent — which previously caused `is_socket_connected()` to return `false` on live connections, silently dropping receipt acks.
 
 **State transitions:**
 
@@ -1006,12 +957,12 @@ The `Release`/`Acquire` ordering ensures that any task reading `is_connected() =
 
 ```rust
 // Lock-free connection check — never affected by mutex contention
-pub fn is_connected(&self) -> bool {
+pub fn is_socket_connected(&self) -> bool {
     self.is_connected.load(Ordering::Acquire)
 }
 ```
 
-This is critical for the keepalive loop and stanza acknowledgment, both of which call `is_connected()` to decide whether to send data. Under the old `try_lock()` approach, concurrent `send_node()` calls holding the mutex would cause false negatives, leading to skipped keepalive pings or dropped ack stanzas.
+This is critical for the keepalive loop and stanza acknowledgment, both of which call `is_socket_connected()` to decide whether to send data. Under the old `try_lock()` approach, concurrent `send_node()` calls holding the mutex would cause false negatives, leading to skipped keepalive pings or dropped ack stanzas.
 
 ## Error Handling
 
@@ -1039,20 +990,15 @@ pub enum EncryptSendErrorKind {
     Poisoned,
 }
 
-#[non_exhaustive]
-pub struct EncryptSendError {
-    pub kind: EncryptSendErrorKind,
-    pub source: Box<dyn std::error::Error + Send + Sync>,
-}
 ```
 
-`EncryptSendError` is one struct with a `kind` and a single `source: Box<dyn std::error::Error + Send + Sync>` field, not a distinct payload per kind — there are no `plaintext_buf`/`out_buf` fields to recover. For `Crypto`/`Transport`/`Framing`/`Join`, `source` is the real downstream error: `Cipher` wraps a `NoiseError` (from `wacore::handshake`), which itself carries a typed `CryptoProviderError` source, and walking the chain with `std::error::Error::source()` lets callers downcast to the original AES-GCM, libsignal, or binary-protocol error without parsing strings. `Poisoned`'s source is different in kind: there is no downstream failure to wrap, since the poisoning is detected in-process rather than reported by a lower layer, so its source is a fixed explanatory message (`"noise sender disabled after a transport failure; reconnect to rekey"`) rather than something to downcast.
+`EncryptSendError` stores its details privately. Call `kind()` for the category and `cause()` for the original cause. `std::error::Error::source()` exposes that same cause in the error chain. For `Poisoned`, the cause reports that a previous transport failure left this connection unusable. A batched transport failure shares one underlying cause across the affected sends.
 
 `is_transport_unavailable()` returns `true` for `Transport`, `ChannelClosed`, **and** `Poisoned` — all three mean the same thing to a caller: stop retrying on this connection and reconnect.
 
 Unlike an older version of this API, no variant returns buffers for reuse — there is no `into_buffers()` method. This matches the [Send API](#send-api) above: `encrypt_and_send` takes an owned `bytes::Bytes` and gives nothing back on either the success or the error path, so there is nothing for a caller to recover from a failed send.
 
-Location: `src/socket/error.rs`
+See the [v0.8.0 error type](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/socket/error.rs).
 
 ### Send poisoning after a transport failure
 
@@ -1069,7 +1015,7 @@ Both recovery paths are unrecoverable in-band, so the sender task instead poison
 
 `Crypto` and `Framing` errors do **not** poison the sender: both are detected before any byte reaches the wire, so the counter and keystream are untouched and the connection stays usable for the next send.
 
-**Interaction with write batching:** since the sender coalesces several queued frames into one write (see [Write batching](#write-batching-frame-coalescing)), a poisoning transport error fails every frame in that batch, not just one — each waiter gets its own `EncryptSendError` whose `source` downcasts to the same shared cause (see above), rather than a separately-worded copy. A crypto/framing error, by contrast, only fails the one job that produced it; every frame already folded into the buffer ahead of it still goes out.
+**Interaction with write batching:** since the sender coalesces several queued frames into one write (see [Write batching](#write-batching-frame-coalescing)), a poisoning transport error fails every frame in that batch, not just one — each waiter gets its own `EncryptSendError` whose `cause()` downcasts to the same shared cause (see above), rather than a separately-worded copy. A crypto/framing error, by contrast, only fails the one job that produced it; every frame already folded into the buffer ahead of it still goes out.
 
 ### Stream error handling
 
@@ -1283,7 +1229,7 @@ This closes a gap the dead-socket watchdog is blind to by design: `is_dead_socke
 </Note>
 
 <Note>
-**Pinned to its own connection generation ([whatsapp-rust#1410](https://github.com/oxidezap/whatsapp-rust/pull/1410)).** `keepalive_loop` now takes its shutdown signal and `connection_generation` snapshot from the caller at spawn time (`drive_connection`) rather than reading them on its own first poll, and exits as soon as the live generation no longer matches. A spawned task's first poll can land arbitrarily late — after a reconnect has already completed — so reading `connection_generation` or re-subscribing to `connection_shutdown_signal()` from inside the loop could silently hand it the *next* connection's identity: `is_connected()` reads `true` again, and the stale loop never exits, leaving two keepalive pingers on one socket (one more with every reconnect that races a slow-starting loop).
+**Pinned to its own connection generation ([whatsapp-rust#1410](https://github.com/oxidezap/whatsapp-rust/pull/1410)).** `keepalive_loop` now takes its shutdown signal and `connection_generation` snapshot from the caller at spawn time (`drive_connection`) rather than reading them on its own first poll, and exits as soon as the live generation no longer matches. A spawned task's first poll can land arbitrarily late — after a reconnect has already completed — so reading `connection_generation` or re-subscribing to `connection_shutdown_signal()` from inside the loop could silently hand it the *next* connection's identity: `is_socket_connected()` reads `true` again, and the stale loop never exits, leaving two keepalive pingers on one socket (one more with every reconnect that races a slow-starting loop).
 </Note>
 
 ### Periodic maintenance

@@ -3,9 +3,7 @@ title: Instalação
 description: Adicione whatsapp-rust ao seu projeto Rust
 ---
 
-<Note>
-Estas páginas descrevem a API atual do código-fonte. Use a revisão Git indicada nos exemplos; o crate publicado pode ter contratos anteriores.
-</Note>
+Os exemplos usam a [versão v0.8.0 publicada](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.8.0).
 
 ## Pré-requisitos
 
@@ -71,7 +69,7 @@ O crate `wacore` tem uma feature adicional para alvos de navegador WASM:
 |---------|-----------|---------------------|
 | `js` | Habilita geração de números aleatórios compatível com navegador via `getrandom/wasm_js` para alvos `wasm32` | ❌ Não |
 
-Para usar whatsapp-rust em um ambiente de navegador WASM, habilite a feature `js` em `wacore`:
+Para usar o SDK no navegador, desabilite as features padrão e habilite `js` em `whatsapp-rust`. Se você depende diretamente do core, habilite `wacore/js` no Cargo.toml.
 
 ```toml Cargo.toml
 [dependencies]
@@ -83,10 +81,10 @@ O crate `waproto` tem suas próprias feature flags:
 | Feature | Descrição | Incluída por padrão |
 |---------|-----------|---------------------|
 | `serde-deserialize` | Adiciona o derive `Deserialize` e `#[serde(default)]` a todos os tipos protobuf | ❌ Não |
-| `serde-snake-case` | Aceita nomes de variantes de enum em snake_case durante a desserialização (implica `serde-deserialize`) | ❌ Não |
+| `serde-snake-case` | Lê nomes de enums protobuf em minúsculas (implica `serde-deserialize`) | ❌ Não |
 | `serde-enum-repr` | Enums são (de)serializados pela representação numérica em vez do nome da variante — o que a ponte JS/WASM e o serializador camelCase esperam | ❌ Não |
 
-O `build.rs` sempre executa e gera `whatsapp.rs` no `OUT_DIR` — nenhuma feature flag é necessária para builds normais. Todos os tipos protobuf derivam `Serialize` por padrão. Habilite `serde-deserialize` quando precisar analisar tipos protobuf a partir de JSON (por exemplo, em uma ponte WASM). Habilite `serde-snake-case` quando sua fonte JSON usa snake_case para variantes de enum (os enums Rust gerados usam SCREAMING_SNAKE_CASE).
+O `build.rs` sempre executa e grava `generated-whatsapp.rs` no `OUT_DIR` — nenhuma feature flag é necessária para builds normais. Todos os tipos protobuf derivam `Serialize` por padrão. Habilite `serde-deserialize` quando precisar analisar tipos protobuf a partir de JSON (por exemplo, em uma ponte WASM). Habilite `serde-snake-case` se o JSON usa os nomes dos enums protobuf em minúsculas. Por exemplo, `ANDROID_TABLET` é lido como `android_tablet`.
 
 ```toml Cargo.toml
 [dependencies]
@@ -210,7 +208,7 @@ O contêiner suporta desligamento gracioso sem configuração adicional. Quando 
 Como a imagem é construída a partir de `scratch`, o PID 1 é o próprio binário. Ele lida com sinais diretamente — nenhum sistema init como `tini` é necessário.
 
 <Note>
-  O Dockerfile detecta a triple de alvo do host em tempo de build via `rustc -vV`, então `docker buildx build --platform linux/arm64` (ou qualquer outra plataforma suportada) funciona nativamente sem modificar o Dockerfile. As flags de build exclusivas do nightly (`-Zshare-generics`, `-Zbuild-std`) se aplicam apenas dentro desta imagem — consumidores stable e invocações locais de `cargo build` não são afetados.
+  O Dockerfile detecta a triple de alvo do host em tempo de build via `rustc -vV`, então `docker buildx build --platform linux/arm64` (ou qualquer outra plataforma suportada) funciona nativamente sem modificar o Dockerfile. A imagem usa a biblioteca padrão musl pré-compilada do Rust stable.
 </Note>
 
 ## Próximos passos

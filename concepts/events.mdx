@@ -368,7 +368,7 @@ The 403 variant was renamed `MainDeviceGone` → `AccountLocked` in v0.6 to matc
 
 ### TemporaryBan
 
-**Emitted:** When account is temporarily banned
+**Emitted:** When the account is temporarily banned. The SDK serializes `expire` as `[seconds, nanoseconds]`. A 60-second ban serializes as `[60, 0]`.
 
 ```rust
 #[derive(Debug, Clone, Serialize, bon::Builder)]
@@ -1499,19 +1499,19 @@ Event::Presence(update) => {
 
 ### JSON event migration
 
-The availability and chat-activity payloads intentionally introduce breaking JSON changes. Update persisted-event readers and external consumers together. The examples below show only changed fields; `from`, `last_seen`, and `source` keep their existing representations.
+The availability and chat-activity payloads intentionally introduce breaking JSON changes. Update persisted-event readers and external consumers together. The examples show the fields to update in your readers.
 
 `PresenceUpdate` replaces the boolean `unavailable` with the string `status`:
 
 ```json Before
-{"unavailable": false}
+{"unavailable": false, "last_seen": "2026-01-01T00:00:00Z"}
 ```
 
 ```json After
-{"status": "available"}
+{"status": "available", "last_seen": 1767225600000}
 ```
 
-Map `unavailable: true` to `status: "unavailable"`. Do not treat a missing legacy boolean as an online status when reading the new payload.
+Map `unavailable: true` to `status: "unavailable"`. Migrate present `last_seen` values from RFC 3339 strings to integer Unix milliseconds. The Unix epoch is `0` and an absent timestamp serializes as `null`.
 
 `ChatPresenceUpdate` replaces the `state`/`media` pair with one semantic `ChatActivity` value in `state`:
 
@@ -3051,7 +3051,7 @@ pub struct IncomingCall {
     pub notify: Option<String>,
     pub platform: Option<String>,
     pub version: Option<String>,
-    #[serde(serialize_with = "time::serde_seconds::serialize_option", skip_serializing_if = "Option::is_none")]
+    #[serde(serialize_with = "time::serde_seconds_option::serialize", skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<Timestamp>,
     pub offline: bool,
     pub action: CallAction,

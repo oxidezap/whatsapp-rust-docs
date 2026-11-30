@@ -74,7 +74,7 @@ wacore/
 
 **Build Process:**
 
-`build.rs` always runs, reads the committed binary descriptor (`src/whatsapp.desc`), verifies its SHA-256, and writes `whatsapp.rs` and `tags.rs` into `OUT_DIR`. Neither generated file is committed. To regenerate after modifying `whatsapp.proto`:
+`build.rs` always runs, reads the committed binary descriptor (`src/whatsapp.desc`), verifies its SHA-256, and writes `generated-whatsapp.rs` and `generated-tags.rs` into `OUT_DIR`. Neither generated file is committed. To regenerate after modifying `whatsapp.proto`:
 
 ```bash
 scripts/regenerate-proto-desc.sh   # updates whatsapp.desc + .sha256

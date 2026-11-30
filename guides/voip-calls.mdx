@@ -493,7 +493,7 @@ handle.resume_video(camera_source, video_sink).await?;
 | `handle.stop_video().await` | Stop our own outbound video; idempotent. The peer's video plane is unaffected if they keep sending — see Video I/O above |
 | `handle.resume_video(source, sink).await` | Re-add our video direction inside an already-video call: re-attaches endpoints, ungates the plane, and announces a bare `Enabled`. No handshake, no timeout. Refuses unless our direction is stopped with no upgrade outstanding either way — see Video I/O above |
 | `handle.video_states()` | Read back this call's `(self, peer)` `VideoState` pair, or `None` when the call is gone. Diagnostics for clients driving upgrades from outside |
-| `handle.request_peer_keyframe(urgency)` | Ask the peer to send a video keyframe, by RTCP PLI — call it when your decoder loses or discards an access unit. `urgency` is a `KeyframeUrgency`: `Coalesced` for an ordinary gap, `Immediate` for a decoder that has already failed and reset. Fire-and-forget, throttled in the engine, does nothing in a group call — see [H.264 video plane](#h264-video-plane) below |
+| `handle.request_peer_keyframe(urgency)` | Ask the peer to send a video keyframe, by RTCP PLI — call it when your decoder loses or discards an access unit. `urgency` is a `KeyframeUrgency`: `Coalesced` for an ordinary gap, `Immediate` for a decoder that has already failed and reset. The engine throttles requests. See [keyframe recovery](#request-a-fresh-video-keyframe) for group behavior |
 | `handle.take_events()` | Acquire the owned, single-reader `CallEvents` once |
 | `handle.media_stats()` | Snapshot of per-call audio- and video-path counters (`MediaStats`) — see [Media stats and silence detection](#media-stats-and-silence-detection) |
 | `handle.group_state()` | Roster/relay/waiting-room snapshot for a group or call-link call, `None` on a plain 1:1 call — see [Group calls](#group-calls) |
@@ -786,7 +786,9 @@ A relay endpoint is a `SocketAddr` the server names per call — dialing it is t
 ```rust
 use std::sync::Arc;
 use whatsapp_rust::async_trait;
-use whatsapp_rust::voip::{RelayEndpointParams, RelayTransportFactory, RelayTransportProvider};
+use whatsapp_rust::voip::{
+    RelayEndpointParams, RelayResult, RelayTransportFactory, RelayTransportProvider,
+};
 
 struct MyProvider { /* whatever a factory needs to build one, e.g. JS handles */ }
 
@@ -801,7 +803,7 @@ impl RelayTransportProvider for MyProvider {
     async fn factory(
         &self,
         relay: &RelayEndpointParams,
-    ) -> whatsapp_rust::voip_control::RelayResult<Arc<dyn RelayTransportFactory>> {
+    ) -> RelayResult<Arc<dyn RelayTransportFactory>> {
         // relay.addr is where the relay is; relay.ice_ufrag / relay.ice_pwd are what a synthetic
         // SDP answer names to reach it — the same "synthetic-SDP / wrtc dance" the native
         // transport's own DataChannel setup already does by hand, with `id=0`, `ordered=false`,
@@ -861,7 +863,7 @@ Unlike MLow, whatsapp-rust does **not** implement an H.264 encoder or decoder �
 <Note>
   [PR #1385](https://github.com/oxidezap/whatsapp-rust/pull/1385) added the other direction: until now the engine read the peer's PLI/FIR to drive our own encoder but had no way to send one, so a single lost inbound access unit stayed dark until the peer's own keyframe interval came round. Call `handle.request_peer_keyframe(urgency)` (see [Call Handle](#call-handle) above) whenever your decoder loses or discards an access unit — it's throttled in the engine (1000ms, or 200ms under `KeyframeUrgency::Immediate` for a decoder that has already failed and reset), so calling it on every dropped unit is the intended usage. It's fire-and-forget: the engine decides whether a request actually goes out and doesn't report the outcome back. The bundled facade already calls it on your behalf whenever the sink you handed to `.video()`/`start_video()`/`accept_video()` is too slow to take a reassembled frame.
 
-  **Does nothing in a group call** — group video is routed through the participant registry, so a group PLI would need to name which participant's stream was lost, which is a different, not-yet-implemented request.
+  In a group call, the engine sends a request to each eligible authenticated video source and throttles requests per participant. See [group keyframe recovery](#request-a-fresh-video-keyframe).
 </Note>
 
 <Note>

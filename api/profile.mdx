@@ -156,10 +156,11 @@ Profile updates return `Result<T, ProfileError>`; the app-state-only retry retur
 See the [v0.8.0 `ProfileError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/profile.rs).
 
 Common errors:
-- `InvalidArgument` — e.g., empty push name
-- `Iq` — server rejected the status text or picture IQ
-- `Client(ClientError::NotLoggedIn)` — not authenticated
-- `Internal` — network errors, encoding failures
+- `Iq` wraps a failed IQ request, such as a picture update.
+- `Client` wraps a client failure, such as a transport error while sending push-name presence.
+- `Mex` wraps a failed text-status request.
+- `EmptyPicture` reports empty picture data. Use the dedicated picture removal method to delete a picture.
+- `InvalidArgument` reports an invalid input, such as an empty push name.
 
 ```rust
 use whatsapp_rust::ProfileError;

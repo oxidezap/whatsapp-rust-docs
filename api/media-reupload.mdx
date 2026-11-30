@@ -89,9 +89,11 @@ A successful request returns this result; inspect the variant before retrying th
 | `Cancelled { phase }` | The waiter channel closed in that phase |
 | `Rejected { code, response }` | Matching receipt ACK carried a rejection; retains `Option<u16>` and the original `RejectionStanza` |
 | `Client(Arc<ClientError>)` | Shared client or transport failure |
-| `Internal` | Shared encryption, parsing, or other internal cause |
+| `Retry(Arc<MediaRetryError>)` | Preparing the retry receipt or processing the retry notification failed |
+| `Store(Arc<StoreError>)` | A storage operation failed |
+| `ClientUnavailable` | The client dropped before the reupload task could start |
 
-Client and internal errors retain their original causes for all subscribers. `std::error::Error::source()` exposes the underlying typed cause rather than the sharing `Arc`, so error-chain inspection and downcasting remain available. An invalid encrypted notification is an error, including a missing or mismatched stanza ID.
+`Client`, `Retry` and `Store` retain their original causes for all subscribers. `std::error::Error::source()` exposes the underlying typed cause rather than the sharing `Arc`, so error-chain inspection and downcasting remain available. An invalid encrypted notification is an error, including a missing or mismatched stanza ID.
 
 `MediaReuploadPhase` is also non-exhaustive and is exported from the crate root. Replace `AckTimeout` with `Timeout { phase: MediaReuploadPhase::SendAndAck }` and the former unit `Timeout` with the `Notification` phase. `Cancelled` means waiter-channel closure. Dropping your future returns no error and follows the subscriber cleanup rules above.
 

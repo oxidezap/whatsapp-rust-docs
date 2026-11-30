@@ -96,12 +96,9 @@ wacore = { version = "0.8", default-features = false, features = ["js"] }
 <Note>
   `wacore` is not the only crate that builds for `wasm32` — as of [PR #1364](https://github.com/oxidezap/whatsapp-rust/pull/1364), `whatsapp-rust` itself does too, with `voip-mlow`, `voip-libopus`, or `voip-encoded` (never `voip-relay-native`, which needs a UDP socket the target doesn't have; also disable `whatsapp-rust`'s own defaults with `default-features = false` — see [VoIP Calls — Architecture](/guides/voip-calls#architecture-callengine)). Still enable `js` for random number generation, and install your own [`RelayTransportProvider`](/guides/voip-calls#custom-relay-transport) — an `RTCPeerConnection` in a browser — since none of those features link a way onto the media wire on their own.
 
-  Enable `js` on the same git-sourced `wacore` revision used by `whatsapp-rust`, as in both snippets here. Cargo treats a registry copy and a git copy as different packages and does not unify features across them.
-
   ```toml Cargo.toml
   [dependencies]
-  whatsapp-rust = { version = "0.8", default-features = false, features = ["voip-mlow"] }
-  wacore = { version = "0.8", default-features = false, features = ["js"] }
+  whatsapp-rust = { version = "0.8", default-features = false, features = ["js", "voip-mlow"] }
   ```
 </Note>
 
@@ -110,10 +107,10 @@ The `waproto` crate has its own feature flags:
 | Feature | Description | Included by default |
 |---------|-------------|-----------------|
 | `serde-deserialize` | Adds `Deserialize` derive and `#[serde(default)]` to all protobuf types | ❌ No |
-| `serde-snake-case` | Accepts snake_case enum variant names during deserialization (implies `serde-deserialize`) | ❌ No |
+| `serde-snake-case` | Reads lowercase protobuf enum names (implies `serde-deserialize`) | ❌ No |
 | `serde-enum-repr` | Enums (de)serialize as their numeric repr instead of the variant name — what the JS/WASM bridge and camelCase serializer expect | ❌ No |
 
-`build.rs` always runs and generates `whatsapp.rs` into `OUT_DIR` — you do not need any feature flag for normal builds. All protobuf types derive `Serialize` by default. Enable `serde-deserialize` when you need to parse protobuf types from JSON (e.g., in a WASM bridge). Enable `serde-snake-case` when your JSON source uses snake_case for enum variants (the generated Rust enums use SCREAMING_SNAKE_CASE).
+`build.rs` always runs and writes `generated-whatsapp.rs` to `OUT_DIR` — you do not need any feature flag for normal builds. All protobuf types derive `Serialize` by default. Enable `serde-deserialize` when you need to parse protobuf types from JSON (e.g., in a WASM bridge). Enable `serde-snake-case` when your JSON uses lowercase protobuf enum names. For example, `ANDROID_TABLET` reads as `android_tablet`.
 
 ```toml Cargo.toml
 [dependencies]
@@ -300,7 +297,7 @@ tokio::select! {
 ```
 
 <Note>
-  The Dockerfile detects the host target triple at build time via `rustc -vV`, so `docker buildx build --platform linux/arm64` (or any other supported platform) works natively without modifying the Dockerfile. The nightly-only build flags (`-Zshare-generics`, `-Zbuild-std`) apply only inside this image — stable consumers and local `cargo build` invocations are unaffected.
+  The Dockerfile detects the host target triple at build time via `rustc -vV`, so `docker buildx build --platform linux/arm64` (or any other supported platform) works natively without modifying the Dockerfile. It uses the stable prebuilt musl standard library.
 </Note>
 
 ## Next steps

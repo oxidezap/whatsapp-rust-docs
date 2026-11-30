@@ -957,7 +957,8 @@ See the [v0.8.0 `BotBuilderError` definition](https://github.com/oxidezap/whatsa
 
 | Variant | Cause |
 |---------|-------|
-| `Other` | Backend initialization or other runtime failure |
+| `Store` | Initializing the device row in the storage backend failed |
+| `Client` | Building the client failed. Inspect the wrapped `ClientBuilderError`. |
 
 <Note>
 Missing required components (backend, transport, HTTP client, runtime) are caught at **compile time** via the typestate pattern — `build()` is only available when all four type parameters are `Provided`. You won't see runtime errors for missing components.

@@ -40,7 +40,7 @@ See [current API contracts](/guides/current-api) and the [release migration exam
 
 ## Construct extensible types
 
-Start protobuf messages with `Default` and assign the fields you need. When modifying an existing value, clone it and change the intended fields so the remaining modeled data survives. This construction works at v0.8.0. Public generated messages, views, enums and oneofs are now non-exhaustive. External struct literals, including literals with `..Default::default()`, no longer compile. Owned messages also expose generated `with_*` setters. See [protobuf construction](/api/waproto#source-evolution).
+Start protobuf messages with `Default` and assign the fields you need. When modifying an existing value, clone it and change the intended fields so the remaining modeled data survives. This construction works at v0.8.0. Public generated messages, views, enums and oneofs are now non-exhaustive. External struct literals, including literals with `..Default::default()`, no longer compile. Owned messages also expose generated `with_*` setters. See [protobuf construction](/api/waproto#usage).
 
 ```rust
 use whatsapp_rust::waproto::whatsapp as wa;

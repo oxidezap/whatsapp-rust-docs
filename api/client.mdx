@@ -81,7 +81,7 @@ Drive the returned connection with `client.connect().await?.read_until_disconnec
 - `Shutdown` - added in PR #1258. The client has already been shut down (`shutdown()`, `logout()`, or `signal_shutdown_sync()`); shutdown is final, so build a new client rather than reconnecting this one
 - `Paused` - added in PR #1265. [`pause()`](#pause) is in effect. Unlike `Shutdown` this is not final — [`resume()`](#resume) lifts it and `connect()` works again. `connect()` rechecks the pause at every checkpoint of the connect graph, so an attempt already in flight when `pause()` lands is retracted rather than published.
 - `Timeout { stage, timeout }` - the version fetch or the transport open ran out of time, independently, each under the same 20s budget (`ConnectStage::VersionFetch`/`Transport`). `connect()` itself never reports `ConnectStage::Socket` or `Ready` — those are only produced by `wait_for_socket_ready()`/`wait_for_session_ready()` below.
-- `Version(VersionError)` / `Transport(TransportError)` - app version resolution or transport open failed outright
+- `Version(BoxedErrorSource<VersionError>)` means app version resolution failed. Call `as_ref()` on the wrapped value to inspect the `VersionError`. `Transport(TransportError)` means opening the transport failed.
 - `Handshake(HandshakeError)` - the Noise handshake failed after the transport was up; check `HandshakeError::is_transient()` to decide whether a retry is worthwhile
 
 See [`ConnectError`](/api/errors#connecterror) for the full variant reference.
@@ -446,7 +446,7 @@ Returns `true` if authenticated with WhatsApp servers.
 pub fn reachability(&self) -> Reachability
 ```
 
-Added in PR #1332. What the client's connection state means for work handed to it right now — see [`Reachability`](#reachability-enum) below. It's the single place that state is turned into an answer. A caller no longer has to assemble one from [`is_connected()`](#is_connected), [`is_logged_in()`](#is_logged_in), and [`is_paused()`](#is_paused) individually, because those flags don't compose safely on their own. A stream-error teardown sets its terminal condition before it clears the session. `is_logged_in` becomes true one instruction before the connection generation it authenticates. And a rate-limited (429) session keeps its socket open while no longer being reachable.
+Added in PR #1332. What the client's connection state means for work handed to it right now — see [`Reachability`](#reachability-enum) below. It's the single place that state is turned into an answer. A caller no longer has to assemble one from [`is_socket_connected()`](#is_socket_connected), [`is_logged_in()`](#is_logged_in), and [`is_paused()`](#is_paused) individually, because those flags don't compose safely on their own. A stream-error teardown sets its terminal condition before it clears the session. `is_logged_in` becomes true one instruction before the connection generation it authenticates. And a rate-limited (429) session keeps its socket open while no longer being reachable.
 
 Reads flags only — no lock, no allocation — so it costs the same whether the answer is acted on or discarded.
 
@@ -2194,36 +2194,46 @@ while let Ok(event) = event_rx.recv().await {
 
 ### reject_call
 
+Use `client.voip().reject_call` when you already have the signaling identifiers. The SDK sends a rejection without waiting for a server response.
+
 ```rust
 pub async fn reject_call(
     &self,
     call_id: &str,
-    call_from: &Jid,
+    peer: &Jid,
+    call_creator: &Jid,
 ) -> Result<(), CallError>
 ```
 
-Reject an incoming call. This is fire-and-forget — no server response is expected. Sends a `<call><reject>` stanza to the WhatsApp server.
-
 <ParamField path="call_id" type="&str" required>
-  The ID of the incoming call to reject. Must not be empty.
+  The incoming call's ID from its action.
 </ParamField>
 
-<ParamField path="call_from" type="&Jid" required>
-  The JID of the caller.
+<ParamField path="peer" type="&Jid" required>
+  The outer call stanza's recipient. Use the `from` JID of the incoming call.
 </ParamField>
 
-**Example:**
+<ParamField path="call_creator" type="&Jid" required>
+  The incoming action's call creator. It can differ from the peer when a companion device sends the offer.
+</ParamField>
+
+When you have an `IncomingCall` event, `client.voip().reject(incoming)` takes the identifiers and ringing generation from the event.
 
 ```rust
-bot.on_event(|event, client| async move {
-    if let Event::Notification(node) = &*event {
-        // Handle incoming call notification and reject it
-        if let Some(call_id) = extract_call_id(&node) {
-            let caller = extract_caller(&node);
-            client.reject_call(&call_id, &caller).await.ok();
-        }
+use whatsapp_rust::Client;
+use whatsapp_rust::wacore::types::{call::CallAction, events::Event};
+
+async fn reject_offers(
+    client: &Client,
+    event: &Event,
+) -> Result<(), whatsapp_rust::CallError> {
+    if let Event::IncomingCall(incoming) = event
+        && matches!(&incoming.action, CallAction::Offer { .. })
+    {
+        client.voip().reject(incoming).await?;
     }
-});
+    Ok(())
+}
 ```
 
 ---

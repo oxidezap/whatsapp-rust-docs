@@ -627,15 +627,16 @@ All methods return `Result<(), AppStateError>`:
 See the [v0.8.0 `AppStateError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/chat_actions.rs).
 
 You'll encounter these most often:
-- `InvalidRequest` — you passed an invalid timestamp to `mute_chat_until` or omitted `participant_jid` for a group operation
-- `Internal` — no app state sync key is available yet (sync not complete), a network error occurred, or (as of PR #1158) an app-state version conflict with another device could not be resolved after 5 rebuild-and-resend attempts
+- `InvalidRequest` covers invalid input and a missing app-state sync key.
+- `NotConnected` means the client has no usable connection for the request.
+- `Internal` wraps failures such as a store error during key lookup or an unresolved app-state version conflict after retrying.
 
 ```rust
 use whatsapp_rust::AppStateError;
 
 match client.chat_actions().mute_chat_until(&jid, 0).await {
     Ok(_) => println!("Muted"),
-    Err(AppStateError::InvalidRequest(msg)) => eprintln!("Validation error: {}", msg),
+    Err(AppStateError::InvalidRequest(msg)) => eprintln!("App-state request rejected: {msg}"),
     Err(e) => eprintln!("Failed: {}", e),
 }
 ```

@@ -34,7 +34,7 @@ pub trait HttpClient: MaybeSendSync {
     /// Optional capacity reservation before entering a blocking worker.
     fn streaming_admission(
         &self,
-    ) -> Option<BoxFuture<'_, Result<StreamingRequestPermit>>> {
+    ) -> Option<BoxFuture<'_, Result<StreamingRequestPermit, HttpError>>> {
         None
     }
 
@@ -43,7 +43,7 @@ pub trait HttpClient: MaybeSendSync {
     /// 
     /// Must be called from a blocking context (e.g. inside `spawn_blocking`).
     /// Returns an error by default if not implemented.
-    fn execute_streaming(&self, request: HttpRequest) -> Result<StreamingHttpResponse>;
+    fn execute_streaming(&self, request: HttpRequest) -> Result<StreamingHttpResponse, HttpError>;
 
     /// Whether this client can stream a request body from a reader (upload).
     /// Defaults to `false`. Override alongside `execute_upload` to enable
@@ -60,7 +60,7 @@ pub trait HttpClient: MaybeSendSync {
         request: HttpRequest,
         body: UploadBody,        // = Box<dyn std::io::Read + Send>
         content_length: u64,
-    ) -> Result<HttpResponse>;
+    ) -> Result<HttpResponse, HttpError>;
 }
 ```
 
@@ -128,7 +128,7 @@ Executes an HTTP request and returns a streaming reader over the response body.
 **Important:** This is a synchronous method that must be called from within `tokio::task::spawn_blocking`.
 
 ```rust
-fn execute_streaming(&self, request: HttpRequest) -> Result<StreamingHttpResponse>;
+fn execute_streaming(&self, request: HttpRequest) -> Result<StreamingHttpResponse, HttpError>;
 ```
 
 **Parameters:**
@@ -668,7 +668,7 @@ mod tests {
 
 ## Streaming resource admission
 
-Custom adapters can implement `HttpClient::streaming_admission() -> Option<BoxFuture<'_, Result<StreamingRequestPermit>>>`. `BoxFuture` comes from `wacore::runtime`; `StreamingRequestPermit` comes from `wacore::net` and is an adapter-owned `Box<dyn MaybeSend>`. The default returns `None` without allocating a future.
+Custom adapters can implement `HttpClient::streaming_admission() -> Option<BoxFuture<'_, Result<StreamingRequestPermit, HttpError>>>`. `BoxFuture` comes from `wacore::runtime`; `StreamingRequestPermit` comes from `wacore::net` and is an adapter-owned `Box<dyn MaybeSend>`. The default returns `None` without allocating a future.
 
 Downloads await admission before occupying a blocking worker and retain the permit through response-body and connection release, including cancellation. Use this hook to reserve adapter capacity without parking blocking workers while they wait. It does not make synchronous `Read + Send` streaming into browser Fetch streaming or impose a cap on buffered HTTP responses. See [download limits](/api/download#download-byte-limits).
 
