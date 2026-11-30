@@ -9,7 +9,7 @@ description: Configure opt-in registration, primary login and companion hosting 
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", default-features = false, features = ["mobile-core"] }
+whatsapp-rust = { version = "0.8", default-features = false, features = ["mobile-core"] }
 ```
 
 Supply runtime, HTTP, transport and persistence adapters. For native TCP, add `mobile-transport-native` and select its factory explicitly. Browser and embedded hosts supply a bridge or another transport. Changing `ClientProfile` on a Web client does not perform registration or change the persisted account role.
@@ -70,6 +70,6 @@ Retain upload descriptors, IDs, hashes and exact payload bindings before dispatc
 
 ## Validate your host
 
-Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
+Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
 
 Direct SQLite consumers enable its `mobile` feature for initialization/import. Role-binding reads and writes remain available without it so feature-off builds still recognize mobile namespaces. Browser consumers additionally select `js`, disable native defaults and provide their own services. WASM linking alone does not qualify browser execution or an ESP32 build.

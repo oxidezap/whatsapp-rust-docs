@@ -4,7 +4,7 @@ description: Implement validated backend reads and separate SQLite database oper
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 
 Custom backends must explicitly implement atomic patch commits and token merges, plus the bounded pending-message operations below. A merge into main does not identify a published release.
 </Note>
@@ -29,7 +29,7 @@ In the merged #1681 contract, `AppSyncStore::commit_patch` and `ProtocolStore::{
 
 `commit_patch` stores a collection's version/hash and removed/added MACs as one atomic operation. Apply removals before additions. On failure or cancellation, the visible state must be the complete old or complete new patch, never a partial combination. An error may follow a complete commit if a durability barrier fails; it does not establish rollback.
 
-[SDK PR #2155](https://github.com/oxidezap/whatsapp-rust/pull/2155) proposes a required `commit_snapshot_with_labels` method. Custom backends must atomically replace the snapshot MACs and version/hash together with the supplied label projection, when present. Forwarding backends must forward this operation as one call. The label-aware patch, version and read methods need backend implementations to persist and expose label views. This proposed contract is newer than the source snapshot pinned above; see the [trait at the PR head](https://github.com/oxidezap/whatsapp-rust/blob/477c89e8283391519c540943ba6080b83b71907a/wacore/src/store/traits.rs) for its signatures.
+Implement `AppSyncStore::commit_snapshot_with_labels` in v0.8.0. In one transaction or shared lock, replace the collection's snapshot MACs and version/hash and apply the label projection when supplied. For the `regular` collection, `None` invalidates the projection. Pass an empty replacement to record a confirmed empty view. Forward this operation as one call from wrapper backends. To support label views, also implement the label-aware patch, version and read methods. See the [tagged storage trait](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/traits.rs).
 
 The token methods atomically merge their respective fields in the device scope. Sender timestamps advance by maximum. Received bytes and their timestamp use newer-wins, accepting equal timestamps and replacing empty placeholders regardless of the placeholder timestamp. Preserve the other writer's fields.
 
@@ -37,7 +37,7 @@ Follow the [custom-backend implementation guidance](/guides/custom-backends#impl
 
 ## Pending-inbound durability operations
 
-At [main `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/store/traits.rs), message durability requires `ProtocolStore::read_pending_inbound_bounded`, `read_pending_inbound_group_bounded`, `replace_pending_inbound_if` and `delete_pending_inbound_if`. Their unsupported defaults do not make an adapter durability-capable. The builder probes these operations and rejects unsupported adapters with `UnsupportedDurabilityBackend`.
+At [v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/traits.rs), message durability requires `ProtocolStore::read_pending_inbound_bounded`, `read_pending_inbound_group_bounded`, `replace_pending_inbound_if` and `delete_pending_inbound_if`. Their unsupported defaults do not make an adapter durability-capable. The builder probes these operations and rejects unsupported adapters with `UnsupportedDurabilityBackend`.
 
 Exact and unique group-alias reads must enforce the supplied bound before allocating payloads and share a row snapshot. Conditional replacement/deletion must atomically compare the observed revision and preserve conflicting successors. Keep leases and exclusive ownership alive through detached workers and cancellation. Implement the [complete bounded storage semantics](/guides/custom-backends#bounded-pending-message-storage), not an unbounded-read fallback or an unconditional delete. Passing the probe does not certify crash durability or batch atomicity.
 
@@ -62,7 +62,7 @@ Malformed persisted bytes return `StoreError::InvalidMessageSecret`. Reads must 
 
 A custom backend must implement the named read explicitly; it does not inherit a default that discards timestamp metadata. See [current contracts](/guides/current-api#hooks-and-backend-reads) and the source trait for exact method signatures and backend obligations.
 
-[MsgSecretStore, StoredMessageSecret and merge rules](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/store/traits.rs)
+[MsgSecretStore, StoredMessageSecret and merge rules](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/traits.rs)
 
 ## SqliteStore implementation
 
@@ -73,7 +73,7 @@ The native crate uses Diesel and SQLite. Default SDK features bundle SQLite; opt
 ```rust
 use whatsapp_rust::store::{SqliteDatabase, SqliteDatabaseConfig, SqliteStore};
 
-async fn accounts() -> whatsapp_rust::anyhow::Result<()> {
+async fn accounts() -> Result<(), Box<dyn std::error::Error>> {
     let default_account = SqliteStore::open("whatsapp.db").await?;
     println!("{}", default_account.device_id());
     let db = SqliteDatabase::open(
@@ -149,11 +149,11 @@ The adapter applies its checked-in schema migrations at opening. Back up persist
 Inspect typed `StoreError` causes. Malformed message secrets use `InvalidMessageSecret`, and missing account operations can return `DeviceNotFound`. Preserve errors and timestamps instead of substituting empty values. See [error handling](/api/errors).
 
 ## Source reference
-[Storage traits](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/store/traits.rs) · [Database facade](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/storages/sqlite-storage/src/database.rs) · [Account store and configuration](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/storages/sqlite-storage/src/sqlite_store.rs) · [Shared adapter](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/storages/sqlite-storage/src/shared.rs)
+[Storage traits](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/traits.rs) · [Database facade](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/storages/sqlite-storage/src/database.rs) · [Account store and configuration](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/storages/sqlite-storage/src/sqlite_store.rs) · [Shared adapter](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/storages/sqlite-storage/src/shared.rs)
 
 ## TCToken storage
 
-`ProtocolStore::store_received_tc_token` and `get_tc_tokens` support privacy-token persistence and batched reads. Received-token writes must preserve newer-wins semantics atomically; a byte-less placeholder can accept the first real token. The built-in SQLite adapter performs its check and write in an immediate transaction, while the in-memory backend holds its state lock. In the merged #1681 contract, custom adapters must explicitly implement the atomic merge so concurrent notification and identity-migration writes preserve the other fields. See the [privacy token reference](/api/tctoken). Use the [trait contract](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/store/traits.rs).
+`ProtocolStore::store_received_tc_token` and `get_tc_tokens` support privacy-token persistence and batched reads. Received-token writes must preserve newer-wins semantics atomically; a byte-less placeholder can accept the first real token. The built-in SQLite adapter performs its check and write in an immediate transaction, while the in-memory backend holds its state lock. In the merged #1681 contract, custom adapters must explicitly implement the atomic merge so concurrent notification and identity-migration writes preserve the other fields. See the [privacy token reference](/api/tctoken). Use the [trait contract](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/traits.rs).
 
 ## Optional instance clocks and mobile namespaces
 

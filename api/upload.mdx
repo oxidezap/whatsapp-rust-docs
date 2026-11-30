@@ -17,7 +17,7 @@ pub async fn upload(
     data: Vec<u8>,
     media_type: MediaType,
     options: UploadOptions,
-) -> Result<UploadResponse, anyhow::Error>
+) -> Result<UploadResponse, ClientUploadError>
 ```
 
 <ParamField path="data" type="Vec<u8>" required>
@@ -132,7 +132,7 @@ image.media_key_timestamp = Some(upload.media_key_timestamp);
 image.caption = Some("Check out this photo!".to_string());
 image.mimetype = Some("image/jpeg".to_string());
 let mut message = wa::Message::default();
-message.image_message = buffa::MessageField::some(image);
+message.image_message = whatsapp_rust::protobuf::MessageField::some(image);
 
 // Send the message
 let result = client.send_message(chat_jid, message).await?;
@@ -174,7 +174,7 @@ let upload = client.upload(doc_bytes, MediaType::Document, Default::default()).a
 
 let message = {
     let mut value = wa::Message::default();
-    value.document_message = buffa::MessageField::some({
+    value.document_message = whatsapp_rust::protobuf::MessageField::some({
         let mut value = wa::message::DocumentMessage::default();
         value.url = Some(upload.url.clone());
         value.direct_path = Some(upload.direct_path.clone());
@@ -204,7 +204,7 @@ let upload = client.upload(audio_bytes, MediaType::Audio, Default::default()).aw
 
 let message = {
     let mut value = wa::Message::default();
-    value.audio_message = buffa::MessageField::some({
+    value.audio_message = whatsapp_rust::protobuf::MessageField::some({
         let mut value = wa::message::AudioMessage::default();
         value.url = Some(upload.url.clone());
         value.direct_path = Some(upload.direct_path.clone());

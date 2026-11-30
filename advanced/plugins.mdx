@@ -21,7 +21,7 @@ Enable `plugins` on the same source and revision used by your host application:
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", features = ["plugins"] }
+whatsapp-rust = { version = "0.8", features = ["plugins"] }
 ```
 
 A default build has neither plugin fields nor their runtime branches. If you're implementing a plugin directly in your application, enable `plugins` there. If you're publishing a reusable plugin crate, enable `plugins` on its own `whatsapp-rust` dependency. Cargo's [feature unification](https://doc.rust-lang.org/cargo/reference/features.html#feature-unification) activates the host only when both dependencies resolve to the same package identity: source, version, and git revision must match. A crates.io dependency and a git dependency are distinct packages even when their versions match; mixing them also produces incompatible plugin trait types.
@@ -35,7 +35,7 @@ A plugin implements `ClientPlugin`, chooses an associated `Api` type, and return
 ```rust
 use std::sync::Arc;
 
-use whatsapp_rust::anyhow::Result;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 use whatsapp_rust::{ClientPlugin, PluginContext, PluginFuture, PluginManifest};
 
 struct SearchPlugin;

@@ -257,23 +257,11 @@ Note: This marks you as offline but doesn't disconnect the client.
 
 The `set`, `set_available`, and `set_unavailable` methods return `Result<(), PresenceError>`:
 
-```rust
-#[non_exhaustive]
-#[derive(Debug, Error)]
-pub enum PresenceError {
-    #[error("cannot send presence without a push name set")]
-    PushNameEmpty,
-    #[error("{0}")]
-    Client(#[from] ClientError),
-    #[error("{0}")]
-    Other(#[from] anyhow::Error),
-}
-```
+See the [v0.8.0 `PresenceError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/presence.rs).
 
 **Variants:**
 - `PushNameEmpty` - Push name must be set before sending presence
 - `Client` — wraps a `ClientError` (connection errors from `set`, `set_available`, `set_unavailable`, `subscribe`, and `unsubscribe`)
-- `Other` - Wraps any other error (network, connection, etc.)
 
 ## Error handling
 
@@ -327,4 +315,4 @@ After subscribing to a contact's presence, you'll receive presence events throug
 
 ## Maintain presence manually
 
-`PresencePolicy::Manual` leaves availability maintenance to your host. The source example [`manual_presence.rs`](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/examples/manual_presence.rs) demonstrates bounded periodic presence pulses, reconnect awareness and shutdown. It does not coalesce activity events or retain an activity-driven desired state. An interactive host must coordinate this scheduler with its own availability policy so a pulse does not mark an active user unavailable. It does not require a new SDK API. Avoid spawning an unbounded task for every activity event; retain the desired state and bound retries.
+`PresencePolicy::Manual` leaves availability maintenance to your host. The source example [`manual_presence.rs`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/examples/manual_presence.rs) demonstrates bounded periodic presence pulses, reconnect awareness and shutdown. It does not coalesce activity events or retain an activity-driven desired state. An interactive host must coordinate this scheduler with its own availability policy so a pulse does not mark an active user unavailable. It does not require a new SDK API. Avoid spawning an unbounded task for every activity event; retain the desired state and bound retries.

@@ -4,7 +4,7 @@ description: Newsletter (channel) operations — create, manage, administer, sub
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 The `Newsletter` feature provides methods for managing WhatsApp newsletter channels, including creation, subscription management, admin operations, reactions, and live updates. Newsletter operations use MEX (GraphQL) for metadata/management and IQ stanzas for message operations.
@@ -430,7 +430,7 @@ Use `NewsletterMessageRef` to preserve separate client and server content IDs. A
 ```rust
 use whatsapp_rust::{Client, NewsletterMessageRef};
 
-async fn react(client: &Client, target: &NewsletterMessageRef<'_>) -> whatsapp_rust::anyhow::Result<()> {
+async fn react(client: &Client, target: &NewsletterMessageRef<'_>) -> Result<(), Box<dyn std::error::Error>> {
     let operation = client.newsletter().send_reaction(target, "👍").await?;
     println!("ACK operation: {}", operation.as_str());
     client.newsletter().send_reaction(target, "").await?;
@@ -448,7 +448,7 @@ A reaction requires a server content ID and returns a new `StanzaId` for ACK cor
 use whatsapp_rust::{Client, NewsletterMessageRef};
 use whatsapp_rust::wacore::poll::compute_option_hash;
 
-async fn vote(client: &Client, poll: &NewsletterMessageRef<'_>) -> whatsapp_rust::anyhow::Result<()> {
+async fn vote(client: &Client, poll: &NewsletterMessageRef<'_>) -> Result<(), Box<dyn std::error::Error>> {
     client.newsletter().send_poll_vote(poll, &[compute_option_hash("Rust")]).await?;
     Ok(())
 }
@@ -464,7 +464,7 @@ async fn vote(client: &Client, poll: &NewsletterMessageRef<'_>) -> whatsapp_rust
 
 Consult the pinned source for exact signatures and ownership checks. A reference's optional ownership declaration does not grant server permission.
 
-[Channel actions and history message references](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/features/newsletter.rs)
+[Channel actions and history message references](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/newsletter.rs)
 
 ### get_messages
 
@@ -926,31 +926,7 @@ pub struct NewsletterMyPollVote {
 
 All newsletter methods return `Result<T, NewsletterError>`:
 
-```rust
-#[non_exhaustive]
-pub enum NewsletterError {
-    #[error("{0}")]
-    Poll(#[from] PollError),
-    #[error("{0}")]
-    Send(#[from] SendError),
-    #[error("{0}")]
-    MessageRef(#[from] MessageRefError),
-    #[error("{0}")]
-    Mex(#[from] MexError),
-    #[error("{0}")]
-    Iq(#[from] IqError),
-    #[error("{0}")]
-    Client(#[from] ClientError),
-    #[error("picture data cannot be empty; use remove_picture instead")]
-    EmptyPicture,
-    #[error("invalid newsletter request: {0}")]
-    InvalidRequest(String),
-    #[error("newsletter not found: {0}")]
-    NotFound(Jid),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+See the [v0.8.0 `NewsletterError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/newsletter.rs).
 
 ```rust
 use whatsapp_rust::NewsletterError;

@@ -5,13 +5,11 @@ description: "Protocol Buffers definitions for WhatsApp messages"
 
 ## Overview
 
-`waproto` contains the Protocol Buffers definitions for all WhatsApp message types. It's auto-generated from `whatsapp.proto` using [buffa](https://github.com/anthropics/buffa) and provides strongly-typed Rust structs for working with WhatsApp's binary protocol.
-
-Examples use `waproto` through the main crate's re-export. Declare `whatsapp-rust` as shown; a standalone `waproto` dependency instead requires direct `waproto::` imports.
+`waproto` provides generated Rust types and codecs for WhatsApp's Protocol Buffers. The crate owns the public protobuf runtime and generates its models from the committed descriptor during the build.
 
 ```toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c" }
+waproto = "0.8"
 ```
 
 ## Structure
@@ -23,48 +21,63 @@ waproto/
 │   ├── whatsapp.proto       # Source protobuf definitions
 │   ├── whatsapp.desc        # Binary FileDescriptorSet (committed)
 │   └── whatsapp.desc.sha256 # SHA-256 of descriptor and proto
-└── build.rs                 # Always-on: generates whatsapp.rs + tags.rs → OUT_DIR
+└── build.rs                 # Generates the model and tags in OUT_DIR
 ```
 
-The build writes `whatsapp.rs` and `tags.rs` to `OUT_DIR`. Do not commit these files. Consumers of the crate never need `protoc` installed — only editors of `whatsapp.proto` do, to regenerate the committed descriptor.
+The build writes the model and field tags to `OUT_DIR`. Consumers do not need `protoc`. Contributors need it to regenerate the committed descriptor.
 
 ## Usage
 
-All protobuf types are under the `waproto::whatsapp` module. Start with `Default` and assign the fields you need. This construction also works when a struct is non-exhaustive; a literal with `..Default::default()` does not work outside that struct's crate. When modifying an existing message, clone it and change the intended fields so the remaining data survives:
+The prelude provides `wa`, the protobuf traits, and common codecs:
 
 ```rust
-use whatsapp_rust::waproto::whatsapp as wa;
+use waproto::prelude::*;
 
 let mut message = wa::Message::default();
 message.conversation = Some("Hello, World!".to_string());
 ```
 
-Sub-message fields (nested protobuf messages) are `buffa::MessageField<T>`, not `Option<Box<T>>` or `Option<T>`. Construct one with `buffa::MessageField::some(..)`, and read it back with `.as_option()`, `.is_set()`, or `.is_unset()`.
+Sub-message fields use `waproto::protobuf::MessageField<T>`. Construct one with `MessageField::some(..)` and read it with `.as_option()`, `.is_set()`, or `.is_unset()`.
 
 <Note>
-  `waproto` re-exports `buffa` (`waproto::buffa`), and `whatsapp-rust` in turn re-exports it as `whatsapp_rust::buffa` (with `MessageField` also available directly from `prelude`). Naming `buffa::MessageField` no longer requires a direct `buffa` dependency of your own — see [Installation](/installation#add-to-your-project). You can still add `buffa` directly if you want to pin your own version or use APIs beyond `MessageField`.
+  The SDK provides the same protobuf items through `whatsapp_rust::prelude::*`. In 0.8.0, import protobuf types from `waproto::protobuf` or `whatsapp_rust::protobuf`.
 </Note>
 
 ```rust
-use whatsapp_rust::waproto::buffa::MessageField;
-use whatsapp_rust::waproto::whatsapp as wa;
+use waproto::prelude::*;
 
-let img = {
-    let mut value = wa::Message::default();
-    value.image_message = MessageField::some({
-        let mut value = wa::message::ImageMessage::default();
-        value.caption = Some("Check this out!".to_string());
-        value
-    });
-    value
-};
+let mut image = wa::message::ImageMessage::default();
+image.caption = Some("Check this out!".to_string());
+let mut img = wa::Message::default();
+img.image_message = MessageField::some(image);
 
 if let Some(image) = img.image_message.as_option() {
     println!("caption: {:?}", image.caption);
 }
 ```
 
-Plain scalar fields (`String`, `Vec<u8>`, `bool`, integers) are still `Option<T>`, same as before. Enum fields are a typed `Option<EnumType>` rather than a raw `Option<i32>`, and enum variants are `SCREAMING_SNAKE_CASE` (e.g. `wa::message::protocol_message::Type::MESSAGE_EDIT`).
+Optional scalar and enum fields use `Option<T>`. Required fields use their value type. Generated messages and enums are non-exhaustive, so construct messages with `Default` and field assignments, and include a fallback when matching enums.
+
+The prelude brings `ProtoMessage` and `ProtoMessageView` into scope for owned and borrowed decoding.
+
+```rust
+use waproto::prelude::*;
+
+fn main() -> Result<(), waproto::protobuf::DecodeError> {
+    let mut message = wa::Message::default();
+    message.conversation = Some("Hello".into());
+    let encoded = message.encode_to_vec();
+    let view = wa::MessageView::decode_view(&encoded)?;
+    assert_eq!(view.conversation, Some("Hello"));
+    Ok(())
+}
+```
+
+Views expose `has_*` methods for required fields. For example, `ConversationView::has_id()` distinguishes an absent ID from an explicitly encoded empty ID. The default view reports required scalar fields as absent.
+
+Decoders discard unknown fields and limit how many they skip across a message tree. Use `DecodeOptions::with_unknown_field_limit` to set that limit. Preserve the original bytes when forwarding fields outside the current schema.
+
+`with_element_memory_limit` limits the summed sizes of repeated and map elements. It is not a total heap limit: payload buffers, spare container capacity, and singular messages are excluded. Set `with_max_message_size` separately for untrusted input; values above the protobuf maximum are capped. Custom `Message` and `MessageView` implementations must enforce and forward the supplied decode context; custom views implement `decode_view_with_ctx` explicitly.
 
 ## Key message types
 
@@ -75,7 +88,6 @@ Plain scalar fields (`String`, `Vec<u8>`, `bool`, integers) are still `Option<T>
 The main message container used for all WhatsApp messages.
 
 ```rust
-#[non_exhaustive]
 pub struct Message {
     // Text message
     pub conversation: Option<String>,
@@ -118,27 +130,21 @@ pub struct Message {
 **Usage in main library:**
 
 ```rust
-use whatsapp_rust::waproto::buffa::MessageField;
-use whatsapp_rust::waproto::whatsapp as wa;
+use waproto::prelude::*;
 
 // Construct a text message
 let mut msg = wa::Message::default();
 msg.conversation = Some("Hello!".to_string());
 
 // Construct an image message
-let img = {
-    let mut value = wa::Message::default();
-    value.image_message = MessageField::some({
-        let mut value = wa::message::ImageMessage::default();
-        value.url = Some(media_url);
-        value.media_key = Some(media_key.to_vec());
-        value.file_sha256 = Some(file_sha256.to_vec());
-        value.file_enc_sha256 = Some(file_enc_sha256.to_vec());
-        value.caption = Some("Check this out!".to_string());
-        value
-    });
-    value
-};
+let mut image = wa::message::ImageMessage::default();
+image.url = Some(media_url);
+image.media_key = Some(media_key.to_vec());
+image.file_sha256 = Some(file_sha256.to_vec());
+image.file_enc_sha256 = Some(file_enc_sha256.to_vec());
+image.caption = Some("Check this out!".to_string());
+let mut img = wa::Message::default();
+img.image_message = MessageField::some(image);
 ```
 
 #### MessageKey
@@ -146,7 +152,6 @@ let img = {
 Identifies a specific message in a conversation.
 
 ```rust
-#[non_exhaustive]
 pub struct MessageKey {
     pub remote_jid: Option<String>,  // Chat JID
     pub from_me: Option<bool>,       // Sent by me?
@@ -160,7 +165,6 @@ pub struct MessageKey {
 #### ImageMessage
 
 ```rust
-#[non_exhaustive]
 pub struct ImageMessage {
     pub url: Option<String>,
     pub mimetype: Option<String>,
@@ -180,7 +184,6 @@ pub struct ImageMessage {
 #### VideoMessage
 
 ```rust
-#[non_exhaustive]
 pub struct VideoMessage {
     pub url: Option<String>,
     pub mimetype: Option<String>,
@@ -199,7 +202,6 @@ pub struct VideoMessage {
 #### AudioMessage
 
 ```rust
-#[non_exhaustive]
 pub struct AudioMessage {
     pub url: Option<String>,
     pub mimetype: Option<String>,
@@ -216,7 +218,6 @@ pub struct AudioMessage {
 #### DocumentMessage
 
 ```rust
-#[non_exhaustive]
 pub struct DocumentMessage {
     pub url: Option<String>,
     pub mimetype: Option<String>,
@@ -235,7 +236,6 @@ pub struct DocumentMessage {
 #### StickerMessage
 
 ```rust
-#[non_exhaustive]
 pub struct StickerMessage {
     pub url: Option<String>,
     pub file_sha256: Option<Vec<u8>>,
@@ -256,7 +256,6 @@ pub struct StickerMessage {
 Text with formatting, links, and quoted messages.
 
 ```rust
-#[non_exhaustive]
 pub struct ExtendedTextMessage {
     pub text: Option<String>,
     pub matched_text: Option<String>,
@@ -273,7 +272,6 @@ pub struct ExtendedTextMessage {
 Buttons, lists, and other interactive elements.
 
 ```rust
-#[non_exhaustive]
 pub struct InteractiveMessage {
     pub header: MessageField<interactive_message::Header>,
     pub body: MessageField<interactive_message::Body>,
@@ -289,7 +287,6 @@ pub struct InteractiveMessage {
 #### ButtonsMessage
 
 ```rust
-#[non_exhaustive]
 pub struct ButtonsMessage {
     pub content_text: Option<String>,
     pub footer_text: Option<String>,
@@ -303,7 +300,6 @@ pub struct ButtonsMessage {
 #### ListMessage
 
 ```rust
-#[non_exhaustive]
 pub struct ListMessage {
     pub title: Option<String>,
     pub description: Option<String>,
@@ -322,7 +318,6 @@ pub struct ListMessage {
 Used for group message encryption.
 
 ```rust
-#[non_exhaustive]
 pub struct SenderKeyDistributionMessage {
     pub group_id: Option<String>,
     pub axolotl_sender_key_distribution_message: Option<Vec<u8>>,
@@ -334,7 +329,6 @@ pub struct SenderKeyDistributionMessage {
 Used for establishing 1:1 encryption.
 
 ```rust
-#[non_exhaustive]
 pub struct PreKeySignalMessage {
     // Signal Protocol encrypted message
 }
@@ -347,7 +341,6 @@ pub struct PreKeySignalMessage {
 For protocol-level operations.
 
 ```rust
-#[non_exhaustive]
 pub struct ProtocolMessage {
     pub key: MessageField<MessageKey>,
     pub r#type: Option<protocol_message::Type>,  // MESSAGE_EDIT, REVOKE, etc.
@@ -365,7 +358,6 @@ pub struct ProtocolMessage {
 #### ReactionMessage
 
 ```rust
-#[non_exhaustive]
 pub struct ReactionMessage {
     pub key: MessageField<MessageKey>,
     pub text: Option<String>,  // Emoji
@@ -377,7 +369,6 @@ pub struct ReactionMessage {
 #### EditMessage
 
 ```rust
-#[non_exhaustive]
 pub struct EditMessage {
     pub key: MessageField<MessageKey>,
     pub message: MessageField<MessageText>,  // New text content
@@ -390,7 +381,6 @@ pub struct EditMessage {
 Parent message for grouped media albums. Declares expected image/video counts so WhatsApp clients know how many items to group together.
 
 ```rust
-#[non_exhaustive]
 pub struct AlbumMessage {
     pub expected_image_count: Option<u32>,
     pub expected_video_count: Option<u32>,
@@ -401,7 +391,6 @@ pub struct AlbumMessage {
 Each child media message is wrapped in `associated_child_message` (a `FutureProofMessage`) and linked to the parent via a `MessageAssociation`:
 
 ```rust
-#[non_exhaustive]
 pub struct MessageAssociation {
     pub association_type: Option<message_association::AssociationType>, // MEDIA_ALBUM = 1
     pub parent_message_key: MessageField<MessageKey>,
@@ -416,7 +405,6 @@ Use `whatsapp_rust::proto_helpers::wrap_as_album_child` to construct album child
 #### AIRichResponseMessage
 
 ```rust
-#[non_exhaustive]
 pub struct AIRichResponseMessage {
     pub message_type: Option<AIRichResponseMessageType>,
     pub submessages: Vec<AIRichResponseSubMessage>,
@@ -428,7 +416,6 @@ pub struct AIRichResponseMessage {
 #### BotFeedbackMessage
 
 ```rust
-#[non_exhaustive]
 pub struct BotFeedbackMessage {
     pub message_key: MessageField<MessageKey>,
     pub kind: Option<bot_feedback_message::BotFeedbackKind>,  // Thumbs up/down
@@ -442,7 +429,6 @@ pub struct BotFeedbackMessage {
 #### MessageContextInfo
 
 ```rust
-#[non_exhaustive]
 pub struct MessageContextInfo {
     pub device_list_metadata: MessageField<DeviceListMetadata>,
     pub device_list_metadata_version: Option<i32>,
@@ -459,7 +445,6 @@ pub struct MessageContextInfo {
 Quoted messages, mentions, and forwarding info.
 
 ```rust
-#[non_exhaustive]
 pub struct ContextInfo {
     pub stanza_id: Option<String>,
     pub participant: Option<String>,
@@ -480,7 +465,6 @@ pub struct ContextInfo {
 Account Device Verification messages.
 
 ```rust
-#[non_exhaustive]
 pub struct ADVDeviceIdentity {
     pub raw_id: Option<u32>,
     pub timestamp: Option<u64>,
@@ -489,7 +473,6 @@ pub struct ADVDeviceIdentity {
     pub device_type: Option<ADVEncryptionType>,
 }
 
-#[non_exhaustive]
 pub struct ADVSignedDeviceIdentity {
     pub details: Option<Vec<u8>>,
     pub account_signature_key: Option<Vec<u8>>,
@@ -497,7 +480,6 @@ pub struct ADVSignedDeviceIdentity {
     pub device_signature: Option<Vec<u8>>,
 }
 
-#[non_exhaustive]
 pub struct ADVKeyIndexList {
     pub raw_id: Option<u32>,
     pub timestamp: Option<u64>,
@@ -508,20 +490,18 @@ pub struct ADVKeyIndexList {
 ```
 
 <Note>
-These ADV types are capitalized `ADV...` (not `Adv...`) to match buffa's acronym-preserving type naming.
+These ADV types are capitalized `ADV...` to preserve their public names.
 </Note>
 
 ### Signal protocol structures
 
 ```rust
-#[non_exhaustive]
 pub struct PreKeyRecordStructure {
     pub id: Option<u32>,
     pub public_key: Option<Vec<u8>>,
     pub private_key: Option<Vec<u8>>,
 }
 
-#[non_exhaustive]
 pub struct SignedPreKeyRecordStructure {
     pub id: Option<u32>,
     pub public_key: Option<Vec<u8>>,
@@ -540,7 +520,6 @@ These are all-scalar structs (no nested messages), so they're unaffected by the 
 Used during initial connection handshake.
 
 ```rust
-#[non_exhaustive]
 pub struct HandshakeMessage {
     pub client_hello: MessageField<handshake_message::ClientHello>,
     pub server_hello: MessageField<handshake_message::ServerHello>,
@@ -553,7 +532,6 @@ pub struct HandshakeMessage {
 Device and client information during pairing.
 
 ```rust
-#[non_exhaustive]
 pub struct ClientPayload {
     pub username: Option<u64>,
     pub passive: Option<bool>,
@@ -573,7 +551,6 @@ pub struct ClientPayload {
 ### HistorySyncNotification
 
 ```rust
-#[non_exhaustive]
 pub struct HistorySyncNotification {
     pub file_sha256: Option<Vec<u8>>,
     pub file_length: Option<u64>,
@@ -589,7 +566,6 @@ pub struct HistorySyncNotification {
 ### HistorySync
 
 ```rust
-#[non_exhaustive]
 pub struct HistorySync {
     pub sync_type: history_sync::HistorySyncType,
     pub conversations: Vec<Conversation>,
@@ -607,7 +583,6 @@ pub struct HistorySync {
 References to uploaded media files.
 
 ```rust
-#[non_exhaustive]
 pub struct ExternalBlobReference {
     pub media_key: Option<Vec<u8>>,
     pub direct_path: Option<String>,
@@ -625,7 +600,6 @@ pub struct ExternalBlobReference {
 App state synchronization actions.
 
 ```rust
-#[non_exhaustive]
 pub struct SyncActionValue {
     pub timestamp: Option<i64>,
     // One of many action types:
@@ -647,7 +621,6 @@ waproto generates real Rust enums (not raw `i32` constants). Variant names are `
 ```rust
 // Message types
 pub mod protocol_message {
-    #[non_exhaustive]
     pub enum Type {
         REVOKE = 0,
         EPHEMERAL_SETTING = 3,
@@ -662,7 +635,6 @@ pub mod protocol_message {
 
 // Media types
 pub mod video_message {
-    #[non_exhaustive]
     pub enum Attribution {
         NONE = 0,
         GIPHY = 1,
@@ -672,43 +644,39 @@ pub mod video_message {
 ```
 
 <Note>
-buffa generates a **closed** enum by default: an unrecognized wire value decodes to `None` rather than being preserved, unlike the old prost-generated `Option<i32>` fields which round-tripped any integer. Do not assume that a server only sends values known to your schema. Rust exhaustiveness and preservation of unknown wire data are separate contracts.
-
-`SyncdMutation.operation` (`SyncdOperation`) is the one deliberate exception: `build.rs` opts it into buffa's **open** enum mode, so the field type is `Option<buffa::EnumValue<SyncdOperation>>` instead of `Option<SyncdOperation>`. An unrecognized wire value decodes to `EnumValue::Unknown(n)` rather than `None`. `wacore_appstate`'s `process_patch` rejects an unknown operation with a typed `AppStateError::UnsupportedSyncdOperation` before mutating any state, instead of silently treating it as `SET` and corrupting the app-state LTHash — which is what the previous closed-enum decode did.
+Most generated enum fields are closed. An unrecognized wire value is discarded. `SyncdMutation.operation` and the status privacy distribution mode use the open `waproto::protobuf::EnumValue<T>` representation, which retains unknown integer values. App-state processing rejects an unknown sync operation before changing state.
 </Note>
 
 ## Feature flags
 
 | Feature | Description | Implies |
 |---|---|---|
-| `serde-deserialize` | Adds `#[derive(serde::Deserialize)]` and `#[serde(default)]` to all types. Use when you need to parse protobuf types from JSON. | — |
-| `serde-snake-case` | Adds `#[serde(rename_all(deserialize = "snake_case"))]` to all types. Allows snake_case enum variant names during deserialization (buffa generates SCREAMING_SNAKE_CASE). Serialize output is unchanged. | `serde-deserialize` |
+| `serde-deserialize` | Enables JSON deserialization for owned messages, enums, and oneofs. Owned message structs use Serde defaults for missing fields. | — |
+| `serde-snake-case` | Reads lowercase protobuf enum names. Serialize output is unchanged. | `serde-deserialize` |
 | `serde-enum-repr` | Enums (de)serialize as their numeric repr instead of the variant name — what the JS/WASM bridge and camelCase serializer expect. | — |
 
 <Note>
-The `generate` feature was removed in [#836](https://github.com/oxidezap/whatsapp-rust/pull/836). Code generation is now always-on — `buffa-build`, `buffa-descriptor`, `heck`, and `sha2` are unconditional build dependencies. Remove `--features generate` from any build scripts.
+The `generate` feature was removed in [#836](https://github.com/oxidezap/whatsapp-rust/pull/836). Normal builds generate the model automatically.
 </Note>
 
 ## Serde support
 
-All generated types derive `serde::Serialize` by default. Deserialization and snake_case renaming are behind optional feature flags (`serde-deserialize` and `serde-snake-case` above).
+Generated owned messages, enums, and oneofs implement `serde::Serialize` by default. For a borrowed message view, call `to_owned_message()` before serializing. Enable `serde-deserialize` to read JSON.
 
-Enable them in your `Cargo.toml`:
+To read lowercase enum names, enable `serde-snake-case` in Cargo.toml.
 
 ```toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c" }
-waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", features = ["serde-snake-case"] }
+waproto = { version = "0.8", features = ["serde-snake-case"] }
 ```
 
 ### Default behavior (no feature flags)
 
-All types derive `Serialize` only:
+An owned protobuf message implements `Serialize` with the default features.
 
 ```rust
 #[derive(Clone, PartialEq, Default)]
 #[derive(serde::Serialize)]
-#[non_exhaustive]
 pub struct Message {
     // ...
 }
@@ -723,13 +691,12 @@ println!("Message: {}", json);
 
 ### With `serde-deserialize`
 
-All types also derive `Deserialize` with `#[serde(default)]`, matching protobuf semantics where missing fields use default values:
+Owned message structs derive `Deserialize` and use `#[serde(default)]` for missing fields.
 
 ```rust
 #[derive(serde::Serialize)]
 #[cfg_attr(feature = "serde-deserialize", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde-deserialize", serde(default))]
-#[non_exhaustive]
 pub struct Message {
     // ...
 }
@@ -737,18 +704,17 @@ pub struct Message {
 
 ### With `serde-snake-case`
 
-All types additionally accept snake_case during deserialization. This primarily affects enum and oneof variants (buffa generates SCREAMING_SNAKE_CASE names), while struct fields are already snake_case. Serialization output remains unchanged.
+When enums use string values, `serde-snake-case` reads lowercase protobuf enum names. For example, `ANDROID_TABLET` reads as `android_tablet` and still serializes as `ANDROID_TABLET`. Struct field names and oneof tags follow their generated Rust spellings. Use `{"button":{"QuickReplyButton":{}}}` for a `TemplateButton` oneof. Add `serde_json = "1"` to run this example.
 
 ```rust
-// Without serde-snake-case: must use SCREAMING_SNAKE_CASE
-let json = r#"{"accountType": "ENTERPRISE"}"#;
+use waproto::prelude::wa::device_props::PlatformType;
 
-// With serde-snake-case: snake_case also accepted
-let json = r#"{"account_type": "enterprise"}"#;
+let platform: PlatformType = serde_json::from_str(r#""android_tablet""#)?;
+assert_eq!(platform, PlatformType::ANDROID_TABLET);
 ```
 
 <Note>
-  The `serde-snake-case` feature is primarily useful for WASM bridge scenarios where JavaScript sends snake_case JSON to the Rust backend. For most Rust-only use cases, you only need the default `Serialize` support.
+  With string enums, a build with `serde-snake-case` rejects the uppercase enum names it writes. Use `serde-deserialize` alone to save and reload JSON with the standard enum names.
 </Note>
 
 ## waproto::tags
@@ -756,7 +722,7 @@ let json = r#"{"account_type": "enterprise"}"#;
 The build generates the `waproto::tags` module from the compiled protobuf descriptor. You get one `pub mod` per proto message with one `pub const FIELD_NAME: u32 = N;` per field. Nested messages produce nested modules.
 
 ```rust
-use whatsapp_rust::waproto::tags;
+use waproto::tags;
 
 // Field numbers derived directly from whatsapp.proto
 let _ = tags::web_message_info::KEY;           // 1
@@ -770,20 +736,13 @@ The history-sync wire walkers use these constants internally, and compile-time `
 
 ## Code generation
 
-The build generates protobuf code — `build.rs` always runs. It reads the committed binary descriptor (`src/whatsapp.desc`), verifies its SHA-256 against `src/whatsapp.desc.sha256`, and hands it to `buffa-build`, writing two files into `OUT_DIR`:
-
-- **`whatsapp.rs`** — full buffa-generated structs and enums, including zero-copy view types
-- **`tags.rs`** — `waproto::tags` field-number constants (see [waproto::tags](#waprototags) above)
-
-`whatsapp.proto` stays in its upstream camelCase form; `buffa-build`'s `idiomatic_field_names` option converts field and oneof identifiers to snake_case Rust idents at codegen time (word boundaries match `heck`/prost), so the generated API keeps the prost-style names build.rs used to produce by hand. `buffa-descriptor` and `heck` remain build dependencies — they back the `waproto::tags` generation described above, which reads the original (camelCase) descriptor directly.
-
-Neither generated file is committed. `buffa-build`, `buffa-descriptor`, `heck`, and `sha2` are unconditional build dependencies. `protoc` is only needed to regenerate the descriptor after editing `whatsapp.proto` — normal builds of `waproto` (or anything depending on it) never invoke `protoc`.
+The build script verifies the committed descriptor and generates the owned types, borrowed views and `waproto::tags` constants in `OUT_DIR`. The repository-owned generator keeps protobuf field names in the source schema and emits Rust identifiers in snake_case. Normal builds do not invoke `protoc`.
 
 **To update after modifying `whatsapp.proto`:**
 
 ```bash
-scripts/regenerate-proto-desc.sh   # writes waproto/src/whatsapp.desc + .sha256 (wraps protoc)
-cargo build -p waproto             # regenerates whatsapp.rs and tags.rs
+cargo xt proto-desc
+cargo xt proto-codecs --check
 ```
 
 The build aborts with a clear message if the descriptor SHA-256 does not match.
@@ -797,46 +756,33 @@ The `generate` feature flag was removed. Code generation is now always-on and do
 ### Constructing Messages
 
 ```rust
-use whatsapp_rust::waproto::buffa::MessageField;
-use whatsapp_rust::waproto::whatsapp as wa;
+use waproto::prelude::*;
 
 // Text message
 let mut text = wa::Message::default();
 text.conversation = Some("Hello!".to_string());
 
 // Image with caption
-let image = {
-    let mut value = wa::Message::default();
-    value.image_message = MessageField::some({
-        let mut value = wa::message::ImageMessage::default();
-        value.url = Some(media_url);
-        value.media_key = Some(media_key.to_vec());
-        value.file_sha256 = Some(file_sha256.to_vec());
-        value.file_enc_sha256 = Some(file_enc_sha256.to_vec());
-        value.caption = Some("Nice photo!".to_string());
-        value.jpeg_thumbnail = Some(thumbnail);
-        value
-    });
-    value
-};
+let mut image_content = wa::message::ImageMessage::default();
+image_content.url = Some(media_url);
+image_content.media_key = Some(media_key.to_vec());
+image_content.file_sha256 = Some(file_sha256.to_vec());
+image_content.file_enc_sha256 = Some(file_enc_sha256.to_vec());
+image_content.caption = Some("Nice photo!".to_string());
+image_content.jpeg_thumbnail = Some(thumbnail);
+let mut image = wa::Message::default();
+image.image_message = MessageField::some(image_content);
 
 // Quoted reply
-let reply = {
-    let mut value = wa::Message::default();
-    value.extended_text_message = MessageField::some({
-        let mut value = wa::message::ExtendedTextMessage::default();
-        value.text = Some("Great question!".to_string());
-        value.context_info = MessageField::some({
-            let mut value = wa::ContextInfo::default();
-            value.stanza_id = Some(original_message_id);
-            value.participant = Some(original_sender);
-            value.quoted_message = MessageField::some(original_message);
-            value
-        });
-        value
-    });
-    value
-};
+let mut context = wa::ContextInfo::default();
+context.stanza_id = Some(original_message_id);
+context.participant = Some(original_sender);
+context.quoted_message = MessageField::some(original_message);
+let mut content = wa::message::ExtendedTextMessage::default();
+content.text = Some("Great question!".to_string());
+content.context_info = MessageField::some(context);
+let mut reply = wa::Message::default();
+reply.extended_text_message = MessageField::some(content);
 ```
 
 ### Pattern Matching
@@ -860,21 +806,27 @@ match (&proto_msg.conversation, proto_msg.image_message.as_option(), proto_msg.v
 
 ### Media Downloads
 
-See [Media Handling](/guides/media-handling) for complete examples.
+Add `whatsapp-rust = "0.8"` to use the SDK's media client. See [media handling](/guides/media-handling) for download limits and storage examples.
 
 ```rust
-use whatsapp_rust::waproto::whatsapp as wa;
-use whatsapp_rust::wacore::download::{Downloadable, MediaType};
+use whatsapp_rust::Client;
+use whatsapp_rust::download::{ClientDownloadError, DownloadLimits};
+use whatsapp_rust::prelude::wa;
 
-if let Some(img) = message.image_message.as_option() {
-    // Use the Downloadable trait to download and decrypt
-    let data = client.download(img, whatsapp_rust::download::DownloadLimits::default()).await?;
+async fn download_image(
+    client: &Client,
+    message: &wa::Message,
+) -> Result<Option<Vec<u8>>, ClientDownloadError> {
+    let Some(image) = message.image_message.as_option() else {
+        return Ok(None);
+    };
+    client.download(image, DownloadLimits::default()).await.map(Some)
 }
 ```
 
-## Schema source
+## WhatsApp Version
 
-Read the WhatsApp snapshot version in the [pinned protobuf source](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/waproto/src/whatsapp.proto). The source version identifies that schema snapshot; it does not certify compatibility with every current server or client.
+The v0.8.0 descriptor comes from WhatsApp Web snapshot `2.3000.1054751086`. See the [v0.8.0 schema pin](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/tools/whatspec-codegen/whatspec.lock.json) and [code generation guide](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/agent_docs/codegen.md).
 
 ## Relationship with wacore
 
@@ -886,16 +838,21 @@ wacore provides utilities for working with waproto messages:
 - **`messages`** - Message encryption/decryption
 - **`send`** - Message building and sending
 
-For message actions, obtain a `MessageRef` from the received message or a send result and use the typed client methods. The reference preserves the original chat and author; constructing a protobuf key by hand can lose that addressing.
+Example:
 
 ```rust
-// `target` is a MessageRef retained from an inbound message or SendResult.
-client.revoke_message(&target).await?;
+use waproto::prelude::*;
+
+let mut key = wa::MessageKey::default();
+key.remote_jid = Some("12345@s.whatsapp.net".into());
+key.id = Some("example-message-id".into());
+key.from_me = Some(true);
+let mut protocol = wa::message::ProtocolMessage::default();
+protocol.key = MessageField::some(key);
+protocol.r#type = Some(wa::message::protocol_message::Type::REVOKE);
+let mut revoke = wa::Message::default();
+revoke.protocol_message = MessageField::some(protocol);
 ```
-
-See [message identity and actions](/guides/current-api#message-actions-and-identity).
-
-Nested `protocolMessage.key` values retain the sender’s wire perspective. Do not treat their `fromMe` field as a ready-to-use local message key: interpret it with the enclosing message, author and your account’s PN/LID identities. A blanket inversion is incorrect, and group sender keys can include a participant. This observation concerns live protocol messages; it does not establish the same semantics for nested history-sync keys.
 
 ## Next Steps
 
@@ -913,38 +870,3 @@ Nested `protocolMessage.key` values retain the sender’s wire perspective. Do n
     End-to-end encryption details
   </Card>
 </CardGroup>
-
-## Source evolution
-
-The merged [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/waproto/src/lib.rs) marks public generated messages, borrowed views, enums and oneofs non-exhaustive. The dependency above uses that same revision. Pin the SDK and explicitly declared sibling crates to the same revision.
-
-Construct messages through `Default` and field assignment, or use owned-message `with_*` setters. External literals fail even with `..Default::default()`. Destructure with `..` and match enums and oneofs with a fallback.
-
-```rust
-use whatsapp_rust::waproto::whatsapp as wa;
-
-fn text_message(text: &str) -> wa::Message {
-    wa::Message::default().with_conversation(text)
-}
-
-fn is_encrypted(kind: wa::ADVEncryptionType) -> bool {
-    match kind {
-        wa::ADVEncryptionType::E2EE => true,
-        _ => false,
-    }
-}
-
-fn text_view(text: &str) -> wa::MessageView<'_> {
-    let mut view = wa::MessageView::default();
-    view.conversation = Some(text);
-    view
-}
-```
-
-Additive source evolution does not freeze ABI, layout or serialized JSON shape. Unknown wire fields are not generally preserved by the generated decoder. Cloning a decoded value preserves its modeled fields, not arbitrary original wire occurrences. Keep original bytes when a receiving API requires them; decoding and re-encoding is not an evidence archive. Open enum fields retain their separate `EnumValue::Unknown` behavior.
-
-## Generated source and codec boundaries
-
-The audited SDK pins whatspec `ae3880925bacd23863cc30ec480c9f82bfd869f1`, WhatsApp Web snapshot `2.3000.1052559453`. Generated output is compacted while retaining supported wallpaper fields, local storage extensions and existing non-exhaustive construction rules. A snapshot version is source provenance, not evidence of current server behavior.
-
-`waproto::codec` supplies non-inlined encode/decode boundaries for history notifications, app-state debug data, ADV identities, pairing properties and flat mobile Noise certificates. Ordinary generated decoding still discards unknown fields. Durable history notification capture separately retains the original wire; do not infer that property for every codec helper. Build freshness fixes affect rebuild work, not wire semantics.

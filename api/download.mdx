@@ -225,12 +225,12 @@ let bytes = downloader.download(&params, whatsapp_rust::download::DownloadLimits
 #[non_exhaustive]
 pub enum MediaDownloadError {
     ResourcePolicy(DownloadPolicyError),
-    ReferenceRejected(anyhow::Error),
-    HostsUnreachable(anyhow::Error),
-    WriterIo(anyhow::Error),
+    ReferenceRejected(BoxedErrorSource<DownloadCause>),
+    HostsUnreachable(BoxedErrorSource<DownloadCause>),
+    WriterIo(BoxedErrorSource<DownloadCause>),
     NoHosts,
-    Other(anyhow::Error),
-    WriterCleanup { failure: Box<MediaDownloadError>, cleanup: std::io::Error },
+    Other(BoxedErrorSource<DownloadCause>),
+    WriterCleanup { failure: BoxedErrorSource<MediaDownloadError>, cleanup: std::io::Error },
 }
 ```
 
@@ -560,3 +560,28 @@ Static media URLs require HTTPS, no user info, and an allowed authority. The def
 Validation happens before HTTP I/O. A refused URL returns `DownloadPreparationError::UntrustedStaticUrl`. Requests disable redirects, so an allowed origin cannot redirect the downloader to another destination. These checks do not replace TLS trust or your adapter's network policy.
 
 Low-level consumers can use `DownloadUtils::prepare_download_requests_with_hosts` with borrowed route hosts. The same metadata and origin validation applies. Provider-aware decrypt helpers authenticate the MAC before CBC decryption and reject invalid ciphertext block lengths.
+
+## Download reuploaded media
+
+For encrypted reuploads that omit the encrypted-file hash, construct `DownloadParams::reupload` with the reupload path, media key, plaintext hash, length and media type. The download validates the MAC and plaintext hash. Regular encrypted downloads still require the encrypted-file hash. See [media reupload](/api/media-reupload).
+
+```rust
+use whatsapp_rust::{Client, download::{DownloadLimits, DownloadParams, MediaType}};
+
+pub async fn fetch_reupload(
+    client: &Client,
+    direct_path: &str,
+    media_key: &[u8],
+    plaintext_sha256: &[u8],
+    file_length: u64,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let params = DownloadParams::reupload(
+        direct_path,
+        media_key,
+        plaintext_sha256,
+        file_length,
+        MediaType::Image,
+    )?;
+    Ok(client.download(&params, DownloadLimits::default()).await?)
+}
+```

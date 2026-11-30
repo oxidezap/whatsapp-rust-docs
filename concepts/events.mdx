@@ -368,16 +368,18 @@ The 403 variant was renamed `MainDeviceGone` → `AccountLocked` in v0.6 to matc
 
 ### TemporaryBan
 
-**Emitted:** When account is temporarily banned
+**Emitted:** When the account is temporarily banned.
+
+In the SDK source below, `serialize_duration` writes `expire` as `[seconds, nanoseconds]`. The JSON value for a 60-second ban is `[60, 0]`. [v0.8.0 event definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/types/events.rs#L1951-L1962)
 
 ```rust
 #[derive(Debug, Clone, Serialize, bon::Builder)]
 #[non_exhaustive]
 pub struct TemporaryBan {
     pub code: TempBanReason,
-    /// How long the ban lasts — the wire's `expire` is a duration in seconds,
-    /// not a deadline.
-    pub expire: chrono::Duration,
+    /// How long the ban lasts. The wire's `expire` is a duration in seconds.
+    #[serde(serialize_with = "crate::time::serialize_duration")]
+    pub expire: std::time::Duration,
     /// The server's `message` attribute, when present.
     pub message: Option<String>,
     /// Support/appeal link the official ban screen opens.
@@ -399,13 +401,13 @@ pub enum TempBanReason {
 
 **Fields:**
 - `code` — the ban sub-reason from the `code` attribute
-- `expire` — how long the ban lasts, as a `chrono::Duration`
+- `expire` — how long the ban lasts, as a `std::time::Duration`
 - `message` — the server's free-text detail, when present
 - `url` — the support/appeal link the official ban screen opens, when the server sent one
 - `raw` — the whole `<failure>` stanza
 
 <Note>
-Breaking change: `TemporaryBan` gained `message`, `url` and `raw`. It also gained a stricter emission rule: a `<failure reason="402">` missing `code` or `expire` — or whose `expire` doesn't fit a `chrono::Duration` — no longer dispatches `TemporaryBan` with an invented zero expiry. Such a stanza now surfaces as `ConnectFailure { reason: ConnectFailureReason::TempBanned, raw: Some(node), .. }` instead, carrying the same raw stanza. A consumer that matched on `Event::TemporaryBan` to detect an incomplete ban stanza will now see `Event::ConnectFailure`.
+Breaking change: `TemporaryBan` gained `message`, `url` and `raw`. It also gained a stricter emission rule: a `<failure reason="402">` missing `code` or `expire` — or whose `expire` doesn't fit a `std::time::Duration` — no longer dispatches `TemporaryBan` with an invented zero expiry. Such a stanza now surfaces as `ConnectFailure { reason: ConnectFailureReason::TempBanned, raw: Some(node), .. }` instead, carrying the same raw stanza. A consumer that matched on `Event::TemporaryBan` to detect an incomplete ban stanza will now see `Event::ConnectFailure`.
 </Note>
 
 **Usage:**
@@ -953,7 +955,7 @@ pub struct MessageInfo {
     /// The sender's `notify` display name. Inline up to 24 bytes, which
     /// covers most names, so a message does not allocate for it.
     pub push_name: CompactString,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub category: MessageCategory,
     pub multicast: bool,
     /// The `mediatype` the stanza's `<enc>` nodes declared, aggregated to one
@@ -1112,7 +1114,7 @@ Present when the message originates from a WhatsApp bot (AI-generated responses)
 pub struct MsgBotInfo {
     pub edit_type: Option<BotEditType>,
     pub edit_target_id: Option<MessageId>,
-    pub edit_sender_timestamp_ms: Option<DateTime<Utc>>,
+    pub edit_sender_timestamp_ms: Option<Timestamp>,
 }
 
 pub enum BotEditType {
@@ -1258,7 +1260,7 @@ Event::Messages(batch) => {
 pub struct Receipt {
     pub source: MessageSource,
     pub message_ids: Vec<MessageId>,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub r#type: ReceiptType,
     /// `true` when the receipt was drained from the server's offline queue on
     /// reconnect (carried the `offline` attribute) rather than delivered live.
@@ -1408,7 +1410,7 @@ pub struct ServerAck {
     pub id: String,
     pub class: Option<String>,
     pub from: Option<Jid>,
-    pub timestamp: Option<DateTime<Utc>>,
+    pub timestamp: Option<Timestamp>,
     pub error: Option<String>,
 }
 ```
@@ -1475,7 +1477,7 @@ Use this same semantic activity with `client.chatstate().send`. See [chatstate](
 pub struct PresenceUpdate {
     pub from: Jid,
     pub status: PresenceStatus,
-    pub last_seen: Option<DateTime<Utc>>,
+    pub last_seen: Option<Timestamp>,
 }
 ```
 
@@ -1499,19 +1501,19 @@ Event::Presence(update) => {
 
 ### JSON event migration
 
-The availability and chat-activity payloads intentionally introduce breaking JSON changes. Update persisted-event readers and external consumers together. The examples below show only changed fields; `from`, `last_seen`, and `source` keep their existing representations.
+The availability and chat-activity payloads intentionally introduce breaking JSON changes. Update persisted-event readers and external consumers together. The examples show the fields to update in your readers.
 
 `PresenceUpdate` replaces the boolean `unavailable` with the string `status`:
 
 ```json Before
-{"unavailable": false}
+{"unavailable": false, "last_seen": "2026-01-01T00:00:00Z"}
 ```
 
 ```json After
-{"status": "available"}
+{"status": "available", "last_seen": 1767225600000}
 ```
 
-Map `unavailable: true` to `status: "unavailable"`. Do not treat a missing legacy boolean as an online status when reading the new payload.
+Map `unavailable: true` to `status: "unavailable"`. Migrate present `last_seen` values from RFC 3339 strings to integer Unix milliseconds. The Unix epoch is `0` and an absent timestamp serializes as `null`.
 
 `ChatPresenceUpdate` replaces the `state`/`media` pair with one semantic `ChatActivity` value in `state`:
 
@@ -1545,7 +1547,7 @@ This differs from `ReceiptType`: its existing JSON representation is preserved, 
 pub struct PictureUpdate {
     pub jid: Jid,
     pub author: Option<Jid>,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub removed: bool,
     pub picture_id: Option<String>,
 }
@@ -1567,7 +1569,7 @@ pub struct PictureUpdate {
 pub struct UserAboutUpdate {
     pub jid: Jid,
     pub status: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
 }
 ```
 
@@ -1616,7 +1618,7 @@ pub struct GroupUpdate {
     pub group_jid: Jid,
     pub participant: Option<Jid>,
     pub participant_pn: Option<Jid>,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub is_lid_addressing_mode: bool,
     pub action: Box<GroupNotificationAction>,
 }
@@ -1776,7 +1778,7 @@ Most events in this section are emitted from `<notification type="contacts">` st
 #[non_exhaustive]
 pub struct ContactUpdated {
     pub jid: Jid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
 }
 ```
 
@@ -1809,7 +1811,7 @@ pub struct ContactNumberChanged {
     pub old_lid: Option<Jid>,
     /// New LID (if provided by server).
     pub new_lid: Option<Jid>,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
 }
 ```
 
@@ -1837,8 +1839,8 @@ Event::ContactNumberChanged(change) => {
 #[non_exhaustive]
 pub struct ContactSyncRequested {
     /// If present, only sync contacts modified after this timestamp.
-    pub after: Option<DateTime<Utc>>,
-    pub timestamp: DateTime<Utc>,
+    pub after: Option<Timestamp>,
+    pub timestamp: Timestamp,
 }
 ```
 
@@ -1864,7 +1866,7 @@ Event::ContactSyncRequested(sync) => {
 #[non_exhaustive]
 pub struct ContactUpdate {
     pub jid: Jid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::ContactAction>,
     pub from_full_sync: bool,
 }
@@ -1906,7 +1908,7 @@ The server may also send `<add/>` and `<remove/>` child actions in contacts noti
 #[non_exhaustive]
 pub struct ContactRemoved {
     pub jid: Jid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub from_full_sync: bool,
 }
 ```
@@ -1938,7 +1940,7 @@ Event::ContactRemoved(update) => {
 #[non_exhaustive]
 pub struct PinUpdate {
     pub jid: Jid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::PinAction>,
     pub from_full_sync: bool,
 }
@@ -1953,7 +1955,7 @@ pub struct PinUpdate {
 #[non_exhaustive]
 pub struct MuteUpdate {
     pub jid: Jid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::MuteAction>,
     pub from_full_sync: bool,
 }
@@ -1968,7 +1970,7 @@ pub struct MuteUpdate {
 #[non_exhaustive]
 pub struct LockChatUpdate {
     pub jid: Jid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::LockChatAction>,
     pub from_full_sync: bool,
 }
@@ -1985,7 +1987,7 @@ Chat lock is the account-wide toggle for WhatsApp's locked-chats folder on the p
 #[non_exhaustive]
 pub struct ArchiveUpdate {
     pub jid: Jid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::ArchiveChatAction>,
     pub from_full_sync: bool,
 }
@@ -2003,7 +2005,7 @@ pub struct StarUpdate {
     pub participant_jid: Option<Jid>,
     pub message_id: String,
     pub from_me: bool,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::StarAction>,
     pub from_full_sync: bool,
 }
@@ -2034,7 +2036,7 @@ Event::StarUpdate(update) => {
 #[non_exhaustive]
 pub struct MarkChatAsReadUpdate {
     pub jid: Jid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::MarkChatAsReadAction>,
     pub from_full_sync: bool,
 }
@@ -2059,7 +2061,7 @@ pub struct DeleteChatUpdate {
     pub jid: Jid,
     /// From the index, not the proto — DeleteChatAction only has messageRange.
     pub delete_media: bool,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::DeleteChatAction>,
     pub from_full_sync: bool,
 }
@@ -2090,7 +2092,7 @@ pub struct ClearChatUpdate {
     pub delete_starred: bool,
     /// From the index, not the proto.
     pub delete_media: bool,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::ClearChatAction>,
     pub from_full_sync: bool,
 }
@@ -2123,7 +2125,7 @@ pub struct UserStatusMuteUpdate {
     pub jid: Jid,
     /// `true` = status muted, `false` = unmuted.
     pub muted: bool,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::UserStatusMuteAction>,
     pub from_full_sync: bool,
 }
@@ -2155,7 +2157,7 @@ pub struct DeleteMessageForMeUpdate {
     pub participant_jid: Option<Jid>,
     pub message_id: String,
     pub from_me: bool,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::DeleteMessageForMeAction>,
     pub from_full_sync: bool,
 }
@@ -2178,7 +2180,7 @@ Event::DeleteMessageForMeUpdate(update) => {
 ### LabelEditUpdate
 
 <Note>
-`LabelEditUpdate`, `LabelAssociationUpdate` and `MessageLabelAssociationUpdate` expose `action_timestamp: Option<DateTime<Utc>>`. It is `None` when absent or outside the date-time range, and `Some(epoch)` for explicit zero. Their legacy `timestamp` falls back to the epoch for absence and local dispatch time for an out-of-range value. `LabelSublistUpdate` exposes the same optional action time without a fallback timestamp. Keep `from_full_sync` independent from time presence. See [label timestamp migration](/guides/rust-api-migration#preserve-optional-label-action-times).
+`LabelEditUpdate`, `LabelAssociationUpdate` and `MessageLabelAssociationUpdate` expose `action_timestamp: Option<Timestamp>`. It is `None` when absent or outside the date-time range, and `Some(epoch)` for explicit zero. Their legacy `timestamp` falls back to the epoch for absence and local dispatch time for an out-of-range value. `LabelSublistUpdate` exposes the same optional action time without a fallback timestamp. Keep `from_full_sync` independent from time presence. See [label timestamp migration](/guides/rust-api-migration#preserve-optional-label-action-times).
 </Note>
 
 **Emitted:** When a chat label is created, renamed, recolored, or deleted on a linked device
@@ -2188,8 +2190,8 @@ Event::DeleteMessageForMeUpdate(update) => {
 #[non_exhaustive]
 pub struct LabelEditUpdate {
     pub label_id: String,
-    pub timestamp: DateTime<Utc>,
-    pub action_timestamp: Option<DateTime<Utc>>,
+    pub timestamp: Timestamp,
+    pub action_timestamp: Option<Timestamp>,
     pub action: Box<wa::sync_action_value::LabelEditAction>,
     pub from_full_sync: bool,
 }
@@ -2223,8 +2225,8 @@ Event::LabelEditUpdate(update) => {
 pub struct LabelAssociationUpdate {
     pub label_id: String,
     pub chat_jid: Jid,
-    pub timestamp: DateTime<Utc>,
-    pub action_timestamp: Option<DateTime<Utc>>,
+    pub timestamp: Timestamp,
+    pub action_timestamp: Option<Timestamp>,
     pub action: Box<wa::sync_action_value::LabelAssociationAction>,
     pub from_full_sync: bool,
 }
@@ -2262,8 +2264,8 @@ pub struct MessageLabelAssociationUpdate {
     pub label_id: String,
     pub chat_jid: Jid,
     pub message_id: String,
-    pub timestamp: DateTime<Utc>,
-    pub action_timestamp: Option<DateTime<Utc>>,
+    pub timestamp: Timestamp,
+    pub action_timestamp: Option<Timestamp>,
     pub action: Box<wa::sync_action_value::LabelAssociationAction>,
     pub from_full_sync: bool,
 }
@@ -2304,7 +2306,7 @@ Distinct from `LabelAssociationUpdate` above — that event is a whole-chat asso
 #[non_exhaustive]
 pub struct QuickReplyUpdate {
     pub id: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::QuickReplyAction>,
     pub from_full_sync: bool,
 }
@@ -2342,7 +2344,7 @@ Deletion is the same mutation with `action.deleted == Some(true)`, not a syncd `
 #[non_exhaustive]
 pub struct FavoriteStickerUpdate {
     pub filehash: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::StickerAction>,
     pub from_full_sync: bool,
 }
@@ -2379,7 +2381,7 @@ Unfavoriting is the same `Set` mutation with `action.is_favorite == Some(false)`
 #[non_exhaustive]
 pub struct RemoveRecentStickerUpdate {
     pub filehash: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::RemoveRecentStickerAction>,
     pub from_full_sync: bool,
 }
@@ -2406,7 +2408,7 @@ Event::RemoveRecentStickerUpdate(update) => {
 #[derive(Debug, Clone, Serialize, bon::Builder)]
 #[non_exhaustive]
 pub struct FavoritesUpdate {
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::FavoritesAction>,
     pub from_full_sync: bool,
 }
@@ -2570,14 +2572,14 @@ impl<'a> HistorySyncStream<'a> {
     /// Returns `Ok(None)` when all conversations are exhausted.
     pub fn next_conversation_bytes(&mut self) -> Result<Option<&[u8]>, HistorySyncError>;
 
-    /// Advance to the next conversation, decoding it via buffa.
+    /// Advance to the next conversation, decoding the protobuf.
     /// Corrupt entries are skipped and counted via `skipped_conversations()`.
     /// Allocates a fresh `Conversation` per call — a drain loop over
     /// thousands of entries should prefer `next_conversation_into`.
     pub fn next_conversation(&mut self) -> Result<Option<wa::Conversation>, HistorySyncError>;
 
     /// In-place variant of `next_conversation`: decodes into `conversation`,
-    /// returning `Ok(false)` at clean EOF. buffa's `clear()` retains `Vec`
+    /// returning `Ok(false)` at clean EOF. The decoder’s `clear()` retains `Vec`
     /// capacity, so reusing one struct across a drain loop skips the
     /// per-conversation message-spine reallocations. Corrupt entries are
     /// skipped and counted via `skipped_conversations()`, matching the
@@ -2791,7 +2793,7 @@ pub struct ClientExpirationChanged {
 <Note>
 This is **notice, not an instruction**. The client keeps connecting until the server actually refuses it — the stanza is about the *build*, not the current connection — so whether to ship a newer version or alert an operator is the consumer's call; this library never disconnects on its own because of it.
 
-The recorded deadline is never sooner than **three days** out, even when the server's own answer is more abrupt (`t` at or before now) — a server that says "now" still has to leave a window in which the build can be replaced. The raw `t` is only acted on when it's sooner than the `expires_at` already stored — a `t` at or after that is treated as a stale retransmit or a host that hasn't caught up, and is ignored rather than granted as an extension. That gate gets re-evaluated against "now" each time, though, so it does *not* mean the stored deadline can only move earlier over time: a server that keeps resending the same already-elapsed `t` keeps clearing the gate (it stays "sooner than stored") and each acceptance re-floors three days out from the new "now" — pushing the stored deadline later each time even though `t` itself never changed. A dated deadline in the future, by contrast, settles once stored: restating it no longer clears the gate, so repeats change nothing and dispatch nothing. See [`ServerClientExpiration` and its decision rule](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/store/device.rs) for the persisted record and the full decision rule.
+The recorded deadline is never sooner than **three days** out, even when the server's own answer is more abrupt (`t` at or before now) — a server that says "now" still has to leave a window in which the build can be replaced. The raw `t` is only acted on when it's sooner than the `expires_at` already stored — a `t` at or after that is treated as a stale retransmit or a host that hasn't caught up, and is ignored rather than granted as an extension. That gate gets re-evaluated against "now" each time, though, so it does *not* mean the stored deadline can only move earlier over time: a server that keeps resending the same already-elapsed `t` keeps clearing the gate (it stays "sooner than stored") and each acceptance re-floors three days out from the new "now" — pushing the stored deadline later each time even though `t` itself never changed. A dated deadline in the future, by contrast, settles once stored: restating it no longer clears the gate, so repeats change nothing and dispatch nothing. See [`ServerClientExpiration` and its decision rule](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/device.rs) for the persisted record and the full decision rule.
 </Note>
 
 **Example:**
@@ -2941,7 +2943,7 @@ Event::IdentityChange(change) => {
 pub struct BusinessStatusUpdate {
     pub jid: Jid,
     pub update_type: BusinessUpdateType,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub target_jid: Option<Jid>,
     pub hash: Option<String>,
     pub verified_name: Option<String>,
@@ -3051,8 +3053,8 @@ pub struct IncomingCall {
     pub notify: Option<String>,
     pub platform: Option<String>,
     pub version: Option<String>,
-    #[serde(with = "chrono::serde::ts_seconds_option", skip_serializing_if = "Option::is_none")]
-    pub timestamp: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "time::serde_seconds_option::serialize", skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<Timestamp>,
     pub offline: bool,
     pub action: CallAction,
     /// The rotation the sending device announced on this stanza's `<video>` child, in
@@ -3205,15 +3207,15 @@ Event::IncomingCall(call) => match &call.action {
 pub struct DisappearingModeChanged {
     pub from: Jid,
     pub duration: u32,
-    #[serde(with = "chrono::serde::ts_seconds")]
-    pub setting_timestamp: DateTime<Utc>,
+    #[serde(serialize_with = "time::serde_seconds::serialize")]
+    pub setting_timestamp: Timestamp,
 }
 ```
 
 **Fields:**
 - `from` - Whose disappearing messages setting changed: a contact for the `disappearing_mode` notification, or your own account for the `account_sync` form
 - `duration` - New duration in seconds (`0` = disabled, `86400` = 24 hours, `604800` = 7 days, etc.)
-- `setting_timestamp` - `DateTime<Utc>` indicating when the setting was changed (serialized as Unix timestamp in seconds)
+- `setting_timestamp` - `Timestamp` indicating when the setting was changed (serialized as Unix timestamp in seconds)
 
 <Note>
 You should only apply this update if `setting_timestamp` is newer than your previously stored value for `from`. This prevents out-of-order updates from overwriting newer settings.
@@ -3246,7 +3248,7 @@ Event::DisappearingModeChanged(change) => {
 #[non_exhaustive]
 pub struct DisableLinkPreviewsUpdate {
     pub previews_disabled: bool,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub action: Box<wa::sync_action_value::PrivacySettingDisableLinkPreviewsAction>,
     pub from_full_sync: bool,
 }
@@ -3750,10 +3752,10 @@ Over-budget chunks can suppress typed call events while leaving raw lazy history
 
 ## Mutation timestamps
 
-Chat-action payloads exposing `action_timestamp: Option<DateTime<Utc>>` distinguish a missing or invalid wire timestamp from a valid Unix-epoch timestamp. The compatibility `timestamp` can contain a fallback. Use the optional observation for ordering decisions instead of treating a fallback as server evidence.
+Chat-action payloads exposing `action_timestamp: Option<Timestamp>` distinguish a missing or invalid wire timestamp from a valid Unix-epoch timestamp. The compatibility `timestamp` can contain a fallback. Use the optional observation for ordering decisions instead of treating a fallback as server evidence.
 
 ## LabelSublistUpdate
 
-On [main snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/types/events.rs), apply `Event::LabelSublistUpdate` idempotently by `(predefined_id, chat_jid)`. `LabelSublistChange::Upsert { sub_list_id }` replaces an entry and `Remove` deletes it. Keep a fallback arm because the change enum is non-exhaustive. Unknown signed numeric IDs are retained; zero is a value, not a removal.
+On [v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/types/events.rs), apply `Event::LabelSublistUpdate` idempotently by `(predefined_id, chat_jid)`. `LabelSublistChange::Upsert { sub_list_id }` replaces an entry and `Remove` deletes it. Keep a fallback arm because the change enum is non-exhaustive. Unknown signed numeric IDs are retained; zero is a value, not a removal.
 
-This event does not assign the parent label, reorder lists or describe computed AI handoff filters. The SDK has no sublist membership store and does not synthesize removals from a deleted parent or an omitted snapshot entry. Persist membership in your own store. Preserve `action_timestamp: Option<DateTime<Utc>>` and `from_full_sync` separately; `false` can include recovery/replay and does not certify live traffic.
+This event does not assign the parent label, reorder lists or describe computed AI handoff filters. The SDK has no sublist membership store and does not synthesize removals from a deleted parent or an omitted snapshot entry. Persist membership in your own store. Preserve `action_timestamp: Option<Timestamp>` and `from_full_sync` separately; `false` can include recovery/replay and does not certify live traffic.

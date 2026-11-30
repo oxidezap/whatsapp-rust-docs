@@ -4,7 +4,7 @@ description: Commit encrypted inbound messages before acknowledgment, within bac
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Overview
@@ -53,7 +53,7 @@ impl InboundDurabilityHook for MyStore {
         &self,
         _client: Arc<Client>,
         batch: &[InboundMessage],
-    ) -> anyhow::Result<()> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Ideally a single INSERT/transaction over the whole batch. This
         // loop commits per item instead, so a failure partway through (the
         // `?` on a later item) leaves earlier items already durably
@@ -90,7 +90,7 @@ use whatsapp_rust::wacore::types::events::InboundMessage;
 
 #[async_trait]
 pub trait InboundDurabilityHook {
-    async fn on_messages(&self, client: Arc<Client>, batch: &[InboundMessage]) -> anyhow::Result<()>;
+    async fn on_messages(&self, client: Arc<Client>, batch: &[InboundMessage]) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 }
 ```
 
@@ -196,14 +196,14 @@ impl InboundDurabilityHook for InboxArchiver {
         &self,
         _client: Arc<Client>,
         batch: &[whatsapp_rust::types::events::InboundMessage],
-    ) -> anyhow::Result<()> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Live traffic arrives one message at a time; an offline drain hands
         // over a whole batch. Either way the commit below is a single append +
         // fsync. A production archive must also handle partial writes on restart.
         let mut lines = String::new();
         let mut keys: Vec<CommitKey> = Vec::with_capacity(batch.len());
         {
-            let seen = self.seen.lock().map_err(|_| anyhow::anyhow!("seen lock poisoned"))?;
+            let seen = self.seen.lock().map_err(|_| std::io::Error::other("seen lock poisoned"))?;
             for m in batch {
                 let key: CommitKey = (
                     m.info.source.chat.to_string(),
@@ -231,9 +231,9 @@ impl InboundDurabilityHook for InboxArchiver {
                 let mut f = file.lock().expect("file lock poisoned");
                 f.write_all(lines.as_bytes())?;
                 f.sync_all()
-            }).await.map_err(|e| anyhow::anyhow!("archive write task failed: {e}"))??;
+            }).await.map_err(|e| std::io::Error::other(format!("archive write task failed: {e}")))??;
 
-            let mut seen = self.seen.lock().map_err(|_| anyhow::anyhow!("seen lock poisoned"))?;
+            let mut seen = self.seen.lock().map_err(|_| std::io::Error::other("seen lock poisoned"))?;
             for key in keys {
                 seen.insert(key);
             }
@@ -258,11 +258,11 @@ Use `InboundMessage::message_ref()` for chat actions and `newsletter_ref()` for 
 
 PDO placeholder recovery remains event-only. A later encrypted retry still must complete its durability hook even when the equivalent user event was already dispatched. The retry can promote that recovery to committed state without publishing the same event again. Distinct user payloads in an SKDM-bearing retry retain separate dispatch claims; adding an SKDM envelope does not make their user content identical. Hooks and event consumers still need idempotent `(chat, sender, id)` handling.
 
-[PDO retry and durability regression scenarios](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/message/tests.rs)
+[PDO retry and durability regression scenarios](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/message/tests.rs)
 
 ## Retained plaintext on current main
 
-On [main snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/types/durability_hook.rs), plaintext retention provides recovery within the same Client after a buffer-write failure. Admission reserves encoded backing before Signal decryption under a 4 MiB budget and 400 reservations. The budget includes carrier, consumer projection and metadata, so the maximum accepted ciphertext is smaller than 4 MiB. Capacity refusal leaves Signal untouched and sends no positive ACK. Oversized stanzas remain refused under this bound.
+On [v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/types/durability_hook.rs), plaintext retention provides recovery within the same Client after a buffer-write failure. Admission reserves encoded backing before Signal decryption under a 4 MiB budget and 400 reservations. The budget includes carrier, consumer projection and metadata, so the maximum accepted ciphertext is smaller than 4 MiB. Capacity refusal leaves Signal untouched and sends no positive ACK. Oversized stanzas remain refused under this bound.
 
 If persistence fails, the same Client owns an encoded plaintext copy across cancellation and reconnect. Redelivery can retry storage without advancing Signal again. This is resident retention, not disk persistence: a process exit loses copies that never reached durable pending storage. Decoded graphs held by active processing, callbacks and consumers are outside this backing budget.
 

@@ -4,7 +4,7 @@ description: Choose group projections, construct inputs and manage group state
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Choose a projection
@@ -24,7 +24,7 @@ Overview, metadata and routing are separate projections. Do not load full metada
 ```rust
 use whatsapp_rust::Client;
 
-async fn list(client: &Client) -> whatsapp_rust::anyhow::Result<()> {
+async fn list(client: &Client) -> Result<(), Box<dyn std::error::Error>> {
     for group in client.groups().list_participating().await? {
         println!("{}", group.id);
     }
@@ -45,7 +45,7 @@ Use this projection for custom group fanout. Ordinary sends select routing thems
 ```rust
 use whatsapp_rust::{Client, GroupCreateOptions, GroupParticipantOptions, Jid};
 
-async fn create(client: &Client, participant: Jid) -> whatsapp_rust::anyhow::Result<()> {
+async fn create(client: &Client, participant: Jid) -> Result<(), Box<dyn std::error::Error>> {
     let options = GroupCreateOptions::new("Engineering")
         .with_participants(vec![GroupParticipantOptions::new(participant)]);
     let result = client.groups().create_group(options).await?;
@@ -67,7 +67,7 @@ Pass a validated `GroupSubject`. It rejects a blank or oversized subject before 
 ```rust
 use whatsapp_rust::{Client, GroupDescription, Jid, PreviousDescription};
 
-async fn describe(client: &Client, group: &Jid) -> whatsapp_rust::anyhow::Result<()> {
+async fn describe(client: &Client, group: &Jid) -> Result<(), Box<dyn std::error::Error>> {
     client.groups().set_description(
         group,
         Some(GroupDescription::new("Team discussions")?),
@@ -116,15 +116,15 @@ Use typed modes and the source reference for exact arguments:
 Use the [pictures facade](/api/pictures) for a single normal group or community parent. Group picture mutations remain `set_profile_picture` and `remove_profile_picture`.
 
 ## Source reference
-[Facade, projections, history outcomes and DTO constructors](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/features/groups.rs) · [Core group inputs, typed modes and IQ contracts](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/iq/groups.rs)
+[Facade, projections, history outcomes and DTO constructors](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/groups.rs) · [Core group inputs, typed modes and IQ contracts](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/iq/groups.rs)
 
 ## GroupError
 
-Group operations return their typed `GroupError`, preserving IQ, storage and validation causes. Description conflicts require reconciling current state before another update. Keep a fallback arm when matching this extensible enum. See [the pinned error definition](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/features/groups.rs) and [error-chain recovery](/api/errors#error-chain-recovery).
+Group operations return their typed `GroupError`, preserving IQ, storage and validation causes. Description conflicts require reconciling current state before another update. Keep a fallback arm when matching this extensible enum. See [the pinned error definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/groups.rs) and [error-chain recovery](/api/errors#error-chain-recovery).
 
 ## Durable notification capture
 
-This API requires [main snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/types/group_notification_durability.rs). Register `GroupNotificationDurabilityHook` on `ClientBuilder` or `BotBuilder` using `with_group_notification_durability_hook` or its `_arc` variant. The last registration wins.
+This API requires [v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/types/group_notification_durability.rs). Register `GroupNotificationDurabilityHook` on `ClientBuilder` or `BotBuilder` using `with_group_notification_durability_hook` or its `_arc` variant. The last registration wins.
 
 ```rust
 use std::sync::Arc;
@@ -138,7 +138,7 @@ fn capture_groups(
 }
 ```
 
-The callback is `async fn on_notification(&self, node: Arc<OwnedNodeRef>) -> anyhow::Result<()>`, with `OwnedNodeRef` from `whatsapp_rust::OwnedNodeRef`. It receives the complete `notification type="w:gp2"` envelope, including all actions, `groups_dirty`, and malformed or unknown group actions. The client awaits capture before stanza interceptors, group cache changes, sender-key rotation, typed group events and the transport ACK. An error suppresses these effects and ACK without sending an unknown-stanza NACK. Without the hook, processing keeps its existing behavior.
+The callback is `async fn on_notification(&self, node: Arc<OwnedNodeRef>) -> Result<(), Box<dyn std::error::Error + Send + Sync>>`, with `OwnedNodeRef` from `whatsapp_rust::OwnedNodeRef`. It receives the complete `notification type="w:gp2"` envelope, including all actions, `groups_dirty`, and malformed or unknown group actions. The client awaits capture before stanza interceptors, group cache changes, sender-key rotation, typed group events and the transport ACK. An error suppresses these effects and ACK without sending an unknown-stanza NACK. Without the hook, processing keeps its existing behavior.
 
 Persist `node.backing_bytes()` verbatim and hash those exact bytes. They are unpacked decoded node bytes, not a network frame, JSON or a serialized `GroupUpdate`. Atomically persist the evidence and your downstream outbox before returning `Ok(())`.
 

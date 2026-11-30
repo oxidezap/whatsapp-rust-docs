@@ -4,7 +4,7 @@ description: Create a poll once and reuse its validated reference for voting and
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Choose the creation type
@@ -14,7 +14,7 @@ Use `polls().create` for single or multiple selections. Use `create_quiz` with a
 ```rust
 use whatsapp_rust::{Client, Jid};
 
-async fn quiz(client: &Client, chat: &Jid) -> whatsapp_rust::anyhow::Result<()> {
+async fn quiz(client: &Client, chat: &Jid) -> Result<(), Box<dyn std::error::Error>> {
     let options = vec!["A".to_owned(), "B".to_owned()];
     let created = client.polls().create_quiz(chat, "Choose A", &options, 0).await?;
     let target = created.poll_ref()?;

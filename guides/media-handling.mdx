@@ -165,7 +165,7 @@ let upload = client.upload(image_data, MediaType::Image, Default::default()).awa
 
 let message = {
     let mut value = wa::Message::default();
-    value.image_message = buffa::MessageField::some({
+    value.image_message = whatsapp_rust::protobuf::MessageField::some({
         let mut value = wa::message::ImageMessage::default();
         value.url = Some(upload.url.clone());
         value.direct_path = Some(upload.direct_path.clone());
@@ -208,7 +208,7 @@ if let Some(img) = message.image_message.as_option() {
 
     let reply = {
         let mut value = wa::Message::default();
-        value.image_message = buffa::MessageField::some({
+        value.image_message = whatsapp_rust::protobuf::MessageField::some({
             let mut value = wa::message::ImageMessage::default();
             value.url = Some(upload.url.clone());
             value.direct_path = Some(upload.direct_path.clone());
@@ -267,7 +267,7 @@ use whatsapp_rust::waproto::whatsapp as wa;
 fn forward_image(original: &wa::message::ImageMessage) -> wa::Message {
     {
         let mut value = wa::Message::default();
-        value.image_message = buffa::MessageField::some({
+        value.image_message = whatsapp_rust::protobuf::MessageField::some({
             let mut value = original.clone(); // Preserve the original media metadata.
             value.caption = Some("Forwarded image".to_string());
             value
@@ -290,7 +290,7 @@ The same pattern works for any media type:
 if let Some(vid) = message.video_message.as_option() {
     let forwarded = {
         let mut value = wa::Message::default();
-        value.video_message = buffa::MessageField::some({
+        value.video_message = whatsapp_rust::protobuf::MessageField::some({
             let mut value = vid.clone();
             value.caption = Some("Forwarded video".to_string());
             value
@@ -361,7 +361,7 @@ let upload = client.upload(image_data, MediaType::Image, Default::default()).awa
 
 let message = {
     let mut value = wa::Message::default();
-    value.image_message = buffa::MessageField::some({
+    value.image_message = whatsapp_rust::protobuf::MessageField::some({
         let mut value = wa::message::ImageMessage::default();
         value.url = Some(upload.url.clone());
         value.direct_path = Some(upload.direct_path.clone());
@@ -813,7 +813,7 @@ let (width, height) = img.dimensions();
 
 let message = {
     let mut value = wa::Message::default();
-    value.image_message = buffa::MessageField::some({
+    value.image_message = whatsapp_rust::protobuf::MessageField::some({
         let mut value = wa::message::ImageMessage::default();
         value.url = Some(upload.url.clone());
         value.direct_path = Some(upload.direct_path.clone());
@@ -842,3 +842,25 @@ let message = {
 ## Choose a trusted download origin
 
 Use session routes for live downloads. Static URLs pass the SDK's [authority admission policy](/api/download#static-url-admission) before network access and cannot follow redirects. Add an application CDN explicitly through `ClientOptions::additional_static_media_hosts`; configure its TLS trust in the injected HTTP adapter. For a primary-mobile client, select a separate [media HTTP profile](/guides/mobile-sessions#media-and-app-state).
+
+## Edit a caption without uploading again
+
+Use `MessageExt::media_with_caption` to copy an image or video message with a new caption and the original CDN metadata. Pass the returned message to `EditRequest::new` with the original message reference. The helper returns `None` for unsupported message types.
+
+```rust
+use whatsapp_rust::{Client, EditRequest, MessageRef};
+use whatsapp_rust::prelude::{MessageExt, wa};
+
+pub async fn update_caption(
+    client: &Client,
+    target: MessageRef<'_>,
+    original: &wa::Message,
+    caption: &str,
+) -> Result<bool, whatsapp_rust::SendError> {
+    let Some(replacement) = original.media_with_caption(caption) else {
+        return Ok(false);
+    };
+    client.edit_message(EditRequest::new(target, replacement)).await?;
+    Ok(true)
+}
+```

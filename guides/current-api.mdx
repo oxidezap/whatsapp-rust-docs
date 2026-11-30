@@ -3,9 +3,9 @@ title: Current API contracts
 description: Choose supported requests, message references and storage boundaries
 ---
 
-## Select a matching source
+## Select a matching profile
 
-These examples use the merged source snapshot [7e5c198e](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c). The package's declared version does not prove that a main-branch API exists in the published crate. Use the pinned dependency from [installation](/installation) to compile these examples. For a released dependency, select its exact version in [Rustdoc](https://docs.rs/whatsapp-rust).
+These examples use the [v0.8.0 release](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.8.0). Install it with the features in [installation](/installation). Check your target and feature selection against the [support matrix](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/agent_docs/support.md).
 
 ## Sends and edits
 
@@ -71,7 +71,7 @@ Selection does not create a row. Stop an account's background tasks before reset
 
 ## Migrating existing integrations
 
-The [migration guide](/guides/rust-api-migration) audits [main `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c). Installation and reference examples use that same revision. Before upgrading, replace generated protobuf literals and exhaustive patterns, implement bounded conditional pending storage for message durability, and register group notification capture independently when you need it. See [protobuf evolution](/api/waproto#source-evolution), [retained plaintext](/advanced/inbound-durability#retained-plaintext-on-current-main), [group capture](/api/groups#durable-notification-capture), and [identity learning](/api/contacts#learning-lid-and-phone-aliases).
+Follow the [migration guide](/guides/rust-api-migration) when moving from v0.7.0 to v0.8.0. Installation and reference examples use the published crate. Before upgrading, replace generated protobuf literals and exhaustive patterns, implement bounded conditional pending storage for message durability, and register group notification capture independently when you need it. See [protobuf construction](/api/waproto#usage), [retained plaintext](/advanced/inbound-durability#retained-plaintext-on-current-main), [group capture](/api/groups#durable-notification-capture), and [identity learning](/api/contacts#learning-lid-and-phone-aliases).
 
 ## Current host and workflow additions
 

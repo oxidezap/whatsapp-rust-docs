@@ -204,14 +204,14 @@ async fn on_notification(
     key: &HistorySyncKey,
     metadata: &HistorySyncMetadata<'_>,
     notification: &[u8],
-) -> anyhow::Result<()>;
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 async fn on_compressed_chunk(
     &self,
     key: &HistorySyncKey,
     metadata: &HistorySyncMetadata<'_>,
     compressed: &[u8],
-) -> anyhow::Result<()>;
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 ```
 
 Only self-sent primary-device notifications enter this capture path. The SDK journals the decrypted carrier in bounded pending-inbound storage, awaits `on_notification` and admits work to the bounded history queue before carrier ACK. Queue saturation or capture failure retains the journal for a redelivery attempt without repeating Signal decryption. Construction probes the required backend operations even when no live-message durability hook is installed.

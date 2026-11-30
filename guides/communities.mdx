@@ -4,7 +4,7 @@ description: Create a community safely and manage linked subgroups without losin
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Create once
@@ -18,7 +18,7 @@ Creation defaults include a general chat. Change supported options explicitly af
 ```rust
 use whatsapp_rust::{Client, Jid};
 
-async fn link(client: &Client, parent: &Jid, children: &[Jid]) -> whatsapp_rust::anyhow::Result<()> {
+async fn link(client: &Client, parent: &Jid, children: &[Jid]) -> Result<(), Box<dyn std::error::Error>> {
     let result = client.community().link_subgroups(parent, children).await?;
     for jid in &result.linked_jids {
         println!("linked {jid}");

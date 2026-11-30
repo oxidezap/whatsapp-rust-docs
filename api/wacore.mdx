@@ -11,7 +11,7 @@ Examples use `wacore` through the main crate's re-export. Declare `whatsapp-rust
 
 ```toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c" }
+whatsapp-rust = "0.8"
 ```
 
 ## Philosophy
@@ -421,11 +421,11 @@ Each clock can be overridden globally — useful in environments where the stand
 |----------|-------------|-------------|
 | `now_millis()` | `i64` | Current time in milliseconds since Unix epoch |
 | `now_secs()` | `i64` | Current time in seconds since Unix epoch |
-| `now_utc()` | `DateTime<Utc>` | Current time as a `chrono::DateTime<Utc>` |
-| `from_secs(ts)` | `Option<DateTime<Utc>>` | Convert Unix timestamp (seconds) to `DateTime<Utc>` |
-| `from_secs_or_now(ts)` | `DateTime<Utc>` | Like `from_secs`, falling back to `now_utc()` for out-of-range values |
-| `from_millis(ts)` | `Option<DateTime<Utc>>` | Convert Unix timestamp (milliseconds) to `DateTime<Utc>` |
-| `from_millis_or_now(ts)` | `DateTime<Utc>` | Like `from_millis`, falling back to `now_utc()` for out-of-range values |
+| `now_utc()` | `Timestamp` | Current time as a UTC instant with millisecond precision |
+| `from_secs(ts)` | `Option<Timestamp>` | Convert Unix timestamp (seconds) to `Timestamp` |
+| `from_secs_or_now(ts)` | `Timestamp` | Like `from_secs`, falling back to `now_utc()` for out-of-range values |
+| `from_millis(ts)` | `Option<Timestamp>` | Convert Unix timestamp (milliseconds) to `Timestamp` |
+| `from_millis_or_now(ts)` | `Timestamp` | Like `from_millis`, falling back to `now_utc()` for out-of-range values |
 
 #### Custom wall-clock provider
 
@@ -771,7 +771,7 @@ wacore includes a suite of [divan](https://github.com/nvzqz/divan) benchmarks �
 
 #### Prerequisites
 
-- **Nightly Rust** (the project pins `nightly-2026-06-16`)
+- **Rust 1.95 or newer** (the workspace uses Rust 1.100.0 in CI)
 - Nothing else for a local `cargo bench` — the CodSpeed runner supplies the Valgrind-based instrumentation in CI
 
 <Note>
@@ -862,7 +862,7 @@ The library includes several allocation-reduction strategies that the integratio
 - **`Arc<str>` sharing in `LidPnEntry`** — `LidPnEntry.lid` and `.phone_number` are `Arc<str>` instead of `String`. `LidPnCache` reuses the entry's own `Arc`s as the map keys for both lookup directions, so each identifier is allocated once per mapping rather than once as key and again inside the entry. Because this cache is unbounded by design, the saving compounds over the contact base (~40–80 B per mapping, ~0.5–1 MB for 10k contacts). Constructors accept `impl Into<Arc<str>>`, so `String` and `&str` call sites are unaffected; direct field reads return `Arc<str>` — use `&*entry.lid` for `&str` comparisons. Wire/persistence format is unchanged.
 - **Pre-allocated buffers** — History sync decompression uses a `compressed_size_hint` with a 4x multiplier for buffer pre-allocation, reducing `Vec` reallocation during decompression
 - **Inline attribute storage** — `Attrs` uses `AttrsVec` (`SmallVec<[...; 2]>`) instead of `Vec`. Nodes with ≤2 attributes (the common per-recipient fanout shapes `to` and `enc`) keep their attributes on the stack alongside the node, eliminating the per-node allocation for attribute storage. Allocation count: −27% per DM stanza (15→11 allocs); −40% for group fanout with 800 participants (4012→2412 allocs)
-- **Secret-presence pre-scan in history sync** — before buffa decodes a `HistorySyncMsg` (30+ fields, String allocations), a shallow varint walk checks whether the message carries `message_secret` at any level. Messages without a secret are skipped entirely. Bench (20k messages, secret-dense fixture): −29.5% allocations (56,020 → 39,520), −4.3% allocated bytes. Production blobs are secret-sparse so the saving is larger in practice
+- **Secret-presence pre-scan in history sync** — before the codec decodes a `HistorySyncMsg` (30+ fields, String allocations), a shallow varint walk checks whether the message carries `message_secret` at any level. Messages without a secret are skipped entirely. Bench (20k messages, secret-dense fixture): −29.5% allocations (56,020 → 39,520), −4.3% allocated bytes. Production blobs are secret-sparse so the saving is larger in practice
 - **Inline storage in `HistoryMsgSecretRecord`** — `chat_id` is `Arc<str>` (allocated once per conversation, shared across all records in that conversation), `msg_id` is `CompactString` (inline for typical 20–22 char WA IDs on 64-bit targets; smaller inline limit on 32-bit/wasm32), and `secret` is `SecretBytes` (inline for secrets ≤32 bytes, heap for larger)
 - **Filter-before-materialize in history sync** — `process_history_sync_bytes_filtered` runs a caller-supplied retention predicate against a borrowed [`HistoryMsgSecretRecordRef`](#history_sync-types) before the owned `HistoryMsgSecretRecord` is built; a rejected record is never materialized. Bench (500-conversation blob, upstream PR's rejection-heavy fixture): allocation churn 21.61 MiB → 14.00 MiB, allocation count ~84k → ~26k. The reduction scales with how much of the record set the predicate rejects — the default `process_history_sync_bytes` (accept-all) sees none of it
 - **Streaming visitor/sink for history-sync records** — `process_history_sync_bytes_with_record_visitor` and `process_history_sync_bytes_with_record_sink` (via the [`HistoryMsgSecretRecordVisitor`](#history_sync-types) trait) go a step further than the filter predicate above. You can build your own storage row directly from the borrowed `HistoryMsgSecretRecordRef`. This ensures the intermediate owned `HistoryMsgSecretRecord` is never allocated at all. Bench (allocator-instrumented synthetic history extraction): 20.20 MiB → 14.43 MiB allocated (-28.6%); CodSpeed history stream-drain memory: 243.8 KB → 115.2 KB (2.1× less)

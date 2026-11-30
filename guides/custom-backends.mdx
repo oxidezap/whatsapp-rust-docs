@@ -4,7 +4,7 @@ description: Learn how to implement custom storage, transport, and HTTP backends
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 
 Custom backends must explicitly implement atomic patch commits and token merges. The sections below describe their required semantics.
 </Note>
@@ -52,7 +52,7 @@ Use a transaction, a conditional update with CAS retry, or a lock shared by ever
 
 For an app-state patch, atomically store the collection version/hash, remove the listed MACs, then add the supplied MACs. If an index appears in both lists, its added value wins. Scope the entire operation to the account. Errors and cancellation must never leave a new cursor paired with only part of its MAC changes.
 
-The label projection change in [SDK PR #2155](https://github.com/oxidezap/whatsapp-rust/pull/2155) adds a required `AppSyncStore::commit_snapshot_with_labels` method. When adopting that change, custom backends and forwarding wrappers must implement it. In one account-scoped transaction or shared lock, replace the snapshot's mutation MACs and version/hash and apply the supplied label projection when present. A failure must not expose only part of that commit. Backends that support label views must also implement the label-aware patch, version and read methods; their default behavior does not persist a projection. See the [proposed trait](https://github.com/oxidezap/whatsapp-rust/blob/477c89e8283391519c540943ba6080b83b71907a/wacore/src/store/traits.rs) for signatures and the label types. This contract is not part of the snapshot pinned above.
+v0.8.0 requires `AppSyncStore::commit_snapshot_with_labels`. Custom backends must replace the snapshot's mutation MACs and version/hash and apply label changes in one account-scoped transaction or shared lock. For `regular`, a missing label commit invalidates the projection. Forwarding wrappers must forward the whole operation as one call. To persist and expose label views, implement the label-aware patch, version and read methods too. See the [v0.8.0 trait](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/traits.rs) and [label storage contract](/api/store#atomic-app-state-and-token-operations).
 
 A sequence of KV callbacks, a batch without transaction semantics, and a later flush do not satisfy this contract. Do not replace a missing atomic implementation with a no-op or the old read/modify/write default. In-memory storage uses one state lock; SQLite uses a transaction. Neither requires a schema or key-format migration.
 
@@ -66,7 +66,7 @@ For crash replay, implement the pending-inbound methods on `ProtocolStore`. Stor
 
 Device-scoped operations must isolate one account from another. The scope of `DeviceStore::resource_report` depends on the adapter. SQLite reports the shared database pool through this legacy trait method; count it once per database. Use `SqliteStore::scoped_resource_report()` for an account and `SqliteDatabase::resource_report()` for the database-wide report. Register an owned adapter with `with_backend` or an `Arc<dyn Backend>` with `with_backend_arc`.
 
-[Storage trait reference](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/store/traits.rs) · [SQLite reference implementation](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/storages/sqlite-storage/src/lib.rs)
+[Storage trait reference](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/traits.rs) · [SQLite reference implementation](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/storages/sqlite-storage/src/lib.rs)
 
 ## Custom Runtime
 
@@ -244,7 +244,7 @@ For full proxy support (SOCKS5, HTTP CONNECT, etc.), implement the `TransportFac
 
 ```rust
 use whatsapp_rust_tokio_transport::from_websocket;
-use whatsapp_rust::wacore::net::{Transport, TransportEvent, TransportFactory};
+use whatsapp_rust::wacore::net::{Transport, TransportError, TransportEvent, TransportFactory};
 use async_trait::async_trait;
 use std::sync::Arc;
 
@@ -257,7 +257,7 @@ struct ProxyTransportFactory {
 impl TransportFactory for ProxyTransportFactory {
     async fn create_transport(
         &self,
-    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), anyhow::Error> {
+    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), TransportError> {
         // 1. Connect to proxy (example: SOCKS5)
         let proxy_stream = tokio_socks::tcp::Socks5Stream::connect(
             &self.proxy_addr,
@@ -328,7 +328,7 @@ Implement the `Transport` trait for custom network transports:
 
 ```rust
 use async_trait::async_trait;
-use whatsapp_rust::wacore::net::Transport;
+use whatsapp_rust::{bytes::Bytes, wacore::net::{Transport, TransportError}};
 
 pub struct MyCustomTransport {
     // Your transport implementation
@@ -336,7 +336,7 @@ pub struct MyCustomTransport {
 
 #[async_trait]
 impl Transport for MyCustomTransport {
-    async fn send(&self, data: Vec<u8>) -> Result<(), anyhow::Error> {
+    async fn send(&self, data: Bytes) -> Result<(), TransportError> {
         // Send raw bytes through your transport
         Ok(())
     }
@@ -354,7 +354,7 @@ See [Transport API reference](/api/transport) for full trait details.
 Implement `TransportFactory` to create transport instances:
 
 ```rust
-use whatsapp_rust::wacore::net::{TransportFactory, TransportEvent};
+use whatsapp_rust::wacore::net::{Transport, TransportError, TransportFactory, TransportEvent};
 use async_channel::Receiver;
 use std::sync::Arc;
 
@@ -372,7 +372,7 @@ impl MyCustomTransportFactory {
 impl TransportFactory for MyCustomTransportFactory {
     async fn create_transport(
         &self,
-    ) -> Result<(Arc<dyn Transport>, Receiver<TransportEvent>), anyhow::Error> {
+    ) -> Result<(Arc<dyn Transport>, Receiver<TransportEvent>), TransportError> {
         // Create transport and event channel
         let (event_tx, event_rx) = async_channel::bounded(10000);
         
@@ -435,7 +435,7 @@ Media download and upload read `status_code` off the `Ok` response. Session-deri
 </Warning>
 
 ```rust
-use whatsapp_rust::http::{HttpClient, HttpRequest, HttpResponse};
+use whatsapp_rust::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
 use whatsapp_rust::wacore::net::StreamingHttpResponse;
 use async_trait::async_trait;
 
@@ -445,9 +445,9 @@ pub struct MyCustomHttpClient {
 
 #[async_trait]
 impl HttpClient for MyCustomHttpClient {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, anyhow::Error> {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
         // Execute HTTP request
-        let response = self.send_request(&request).await?;
+        let response = self.send_request(&request).await.map_err(HttpError::adapter)?;
         
         Ok(HttpResponse::new(response.status_code, response.body))
     }
@@ -458,9 +458,8 @@ impl HttpClient for MyCustomHttpClient {
         true
     }
     
-    fn execute_streaming(&self, request: HttpRequest) -> Result<StreamingHttpResponse, anyhow::Error> {
-        // Return a streaming response with a reader
-        Ok(StreamingHttpResponse::new(response.status_code, Box::new(response.body_reader)))
+    fn execute_streaming(&self, request: HttpRequest) -> Result<StreamingHttpResponse, HttpError> {
+        self.open_reader(request) // Implement this with your blocking HTTP adapter.
     }
 }
 ```
@@ -509,7 +508,7 @@ use async_trait::async_trait;
 use std::time::Duration;
 // You can import from either location:
 // use whatsapp_rust::wacore::store::cache::CacheStore;
-use whatsapp_rust::CacheStore;
+use whatsapp_rust::{CacheError, CacheResult, CacheStore};
 
 pub struct MyRedisCacheStore {
     client: redis::aio::ConnectionManager,
@@ -525,12 +524,12 @@ impl MyRedisCacheStore {
 
 #[async_trait]
 impl CacheStore for MyRedisCacheStore {
-    async fn get(&self, namespace: &str, key: &str) -> anyhow::Result<Option<Vec<u8>>> {
+    async fn get(&self, namespace: &str, key: &str) -> CacheResult<Option<Vec<u8>>> {
         let redis_key = format!("{namespace}:{key}");
         let result: Option<Vec<u8>> = redis::cmd("GET")
             .arg(&redis_key)
             .query_async(&mut self.client.clone())
-            .await?;
+            .await.map_err(CacheError::new)?;
         Ok(result)
     }
 
@@ -540,39 +539,39 @@ impl CacheStore for MyRedisCacheStore {
         key: &str,
         value: &[u8],
         ttl: Option<Duration>,
-    ) -> anyhow::Result<()> {
+    ) -> CacheResult<()> {
         let redis_key = format!("{namespace}:{key}");
         match ttl {
             Some(duration) => {
-                redis::cmd("SET")
+                let _: () = redis::cmd("SET")
                     .arg(&redis_key)
                     .arg(value)
                     .arg("EX")
                     .arg(duration.as_secs())
                     .query_async(&mut self.client.clone())
-                    .await?;
+                    .await.map_err(CacheError::new)?;
             }
             None => {
-                redis::cmd("SET")
+                let _: () = redis::cmd("SET")
                     .arg(&redis_key)
                     .arg(value)
                     .query_async(&mut self.client.clone())
-                    .await?;
+                    .await.map_err(CacheError::new)?;
             }
         }
         Ok(())
     }
 
-    async fn delete(&self, namespace: &str, key: &str) -> anyhow::Result<()> {
+    async fn delete(&self, namespace: &str, key: &str) -> CacheResult<()> {
         let redis_key = format!("{namespace}:{key}");
-        redis::cmd("DEL")
+        let _: () = redis::cmd("DEL")
             .arg(&redis_key)
             .query_async(&mut self.client.clone())
-            .await?;
+            .await.map_err(CacheError::new)?;
         Ok(())
     }
 
-    async fn clear(&self, namespace: &str) -> anyhow::Result<()> {
+    async fn clear(&self, namespace: &str) -> CacheResult<()> {
         // Use SCAN to find and delete all keys with the namespace prefix
         let pattern = format!("{namespace}:*");
         let mut cursor = 0u64;
@@ -584,13 +583,13 @@ impl CacheStore for MyRedisCacheStore {
                 .arg("COUNT")
                 .arg(100)
                 .query_async(&mut self.client.clone())
-                .await?;
+                .await.map_err(CacheError::new)?;
 
             if !keys.is_empty() {
-                redis::cmd("DEL")
+                let _: () = redis::cmd("DEL")
                     .arg(&keys)
                     .query_async(&mut self.client.clone())
-                    .await?;
+                    .await.map_err(CacheError::new)?;
             }
 
             cursor = next_cursor;
@@ -601,7 +600,7 @@ impl CacheStore for MyRedisCacheStore {
         Ok(())
     }
 
-    async fn entry_count(&self, namespace: &str) -> anyhow::Result<u64> {
+    async fn entry_count(&self, namespace: &str) -> CacheResult<u64> {
         // Approximate count using SCAN (expensive — use only for diagnostics)
         let pattern = format!("{namespace}:*");
         let mut count = 0u64;
@@ -614,7 +613,7 @@ impl CacheStore for MyRedisCacheStore {
                 .arg("COUNT")
                 .arg(100)
                 .query_async(&mut self.client.clone())
-                .await?;
+                .await.map_err(CacheError::new)?;
             count += keys.len() as u64;
             cursor = next_cursor;
             if cursor == 0 {
@@ -747,7 +746,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 ## Bounded pending-message storage
 
-Message durability on [main snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/store/traits.rs) requires more than the legacy pending-row getters and batch writes shown above. Implement these `ProtocolStore` operations explicitly:
+Message durability on [v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/traits.rs) requires more than the legacy pending-row getters and batch writes shown above. Implement these `ProtocolStore` operations explicitly:
 
 | Operation | Required behavior |
 |---|---|

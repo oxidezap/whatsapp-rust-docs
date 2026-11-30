@@ -648,19 +648,7 @@ if let Some(info) = client.signal().session_info(&lid_jid).await? {
 
 All signal methods return `Result<T, SignalError>`:
 
-```rust
-#[non_exhaustive]
-pub enum SignalError {
-    #[error("{0}")]
-    Protocol(#[from] SignalProtocolError),
-    #[error("unsupported signal operation: {0}")]
-    Unsupported(String),
-    #[error("invalid signal input: {0}")]
-    InvalidInput(String),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+See the [v0.8.0 `SignalError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/signal.rs).
 
 **Variants:**
 - `Protocol` — Signal protocol error (session mismatch, decode failure, etc.)
