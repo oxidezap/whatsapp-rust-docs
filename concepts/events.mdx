@@ -368,15 +368,17 @@ The 403 variant was renamed `MainDeviceGone` → `AccountLocked` in v0.6 to matc
 
 ### TemporaryBan
 
-**Emitted:** When the account is temporarily banned. The SDK serializes `expire` as `[seconds, nanoseconds]`. A 60-second ban serializes as `[60, 0]`.
+**Emitted:** When the account is temporarily banned.
+
+In the SDK source below, `serialize_duration` writes `expire` as `[seconds, nanoseconds]`. The JSON value for a 60-second ban is `[60, 0]`. [v0.8.0 event definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/types/events.rs#L1951-L1962)
 
 ```rust
 #[derive(Debug, Clone, Serialize, bon::Builder)]
 #[non_exhaustive]
 pub struct TemporaryBan {
     pub code: TempBanReason,
-    /// How long the ban lasts — the wire's `expire` is a duration in seconds,
-    /// not a deadline.
+    /// How long the ban lasts. The wire's `expire` is a duration in seconds.
+    #[serde(serialize_with = "crate::time::serialize_duration")]
     pub expire: std::time::Duration,
     /// The server's `message` attribute, when present.
     pub message: Option<String>,
