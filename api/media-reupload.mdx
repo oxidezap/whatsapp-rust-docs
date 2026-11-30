@@ -89,7 +89,7 @@ A successful request returns this result; inspect the variant before retrying th
 | `Cancelled { phase }` | The waiter channel closed in that phase |
 | `Rejected { code, response }` | Matching receipt ACK carried a rejection; retains `Option<u16>` and the original `RejectionStanza` |
 | `Client(Arc<ClientError>)` | Shared client or transport failure |
-| `Internal(Arc<anyhow::Error>)` | Shared encryption, parsing, or other internal cause |
+| `Internal` | Shared encryption, parsing, or other internal cause |
 
 Client and internal errors retain their original causes for all subscribers. `std::error::Error::source()` exposes the underlying typed cause rather than the sharing `Arc`, so error-chain inspection and downcasting remain available. An invalid encrypted notification is an error, including a missing or mismatched stanza ID.
 

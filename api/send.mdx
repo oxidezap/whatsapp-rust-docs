@@ -4,7 +4,7 @@ description: Send content and address edits, reactions, revokes, pins and keeps 
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## send
@@ -16,7 +16,7 @@ use whatsapp_rust::{Client, Jid, MessageId, SendOptions, SendRequest};
 use whatsapp_rust::proto_helpers::MessageBuilderExt;
 use whatsapp_rust::waproto::whatsapp::Message;
 
-async fn send(client: &Client, chat: &Jid) -> whatsapp_rust::anyhow::Result<()> {
+async fn send(client: &Client, chat: &Jid) -> Result<(), Box<dyn std::error::Error>> {
     client.send_text(chat, "Hello").await?;
     let options = SendOptions::default()
         .with_message_id(MessageId::new("CONTENT")?)
@@ -55,7 +55,7 @@ use whatsapp_rust::{Client, EditOptions, EditRequest, Jid, StanzaId};
 use whatsapp_rust::proto_helpers::MessageBuilderExt;
 use whatsapp_rust::waproto::whatsapp::Message;
 
-async fn edit(client: &Client, chat: &Jid) -> whatsapp_rust::anyhow::Result<()> {
+async fn edit(client: &Client, chat: &Jid) -> Result<(), Box<dyn std::error::Error>> {
     let original = client.send_text(chat, "Draft").await?;
     let target = original.message_ref()?;
     let options = EditOptions::default().with_stanza_id(StanzaId::new("EDIT-OPERATION")?);
@@ -97,7 +97,7 @@ For an encrypted edit, use `EditRequest::with_secret(original_creator, original_
 ```rust
 use whatsapp_rust::{Client, MessageRef, PinDuration};
 
-async fn act(client: &Client, target: &MessageRef<'_>) -> whatsapp_rust::anyhow::Result<()> {
+async fn act(client: &Client, target: &MessageRef<'_>) -> Result<(), Box<dyn std::error::Error>> {
     client.send_reaction(target, "👍").await?;
     client.pin_message(target, PinDuration::Days7).await?;
     client.unpin_message(target).await?;
@@ -117,7 +117,7 @@ Use the explicitly named `*_raw` methods when integrating stored byte/string key
 The send pipeline derives stanza metadata for polls, events, pins, media and business content. Extra nodes do not bypass validation; a conflicting automatically derived business or DM bot node is rejected. See [business messages](/api/business), [media](/guides/media-handling), [polls](/api/polls), [events](/api/events) and [newsletter actions](/api/newsletter).
 
 ## Source reference
-[Send options, results and routing](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/send/mod.rs) · [Request constructors](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/send/requests.rs) · [Editing](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/client/messaging.rs) · [Revokes, pins and keeps](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/send/actions.rs) · [Reactions](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/features/reaction.rs)
+[Send options, results and routing](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/send/mod.rs) · [Request constructors](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/send/requests.rs) · [Editing](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client/messaging.rs) · [Revokes, pins and keeps](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/send/actions.rs) · [Reactions](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/reaction.rs)
 
 ## Decrypt-fail suppression
 

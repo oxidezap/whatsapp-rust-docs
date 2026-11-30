@@ -23,7 +23,7 @@ use whatsapp_rust::wacore::sync_marker::MaybeSendSync;
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait Transport: MaybeSendSync {
     /// Sends raw data to the server
-    async fn send(&self, data: whatsapp_rust::bytes::Bytes) -> Result<(), anyhow::Error>;
+    async fn send(&self, data: whatsapp_rust::bytes::Bytes) -> Result<(), TransportError>;
 
     /// Closes the connection
     async fn disconnect(&self);
@@ -41,7 +41,7 @@ pub trait Transport: MaybeSendSync {
 Sends raw bytes through the transport. The caller is responsible for any protocol framing.
 
 ```rust
-async fn send(&self, data: whatsapp_rust::bytes::Bytes) -> Result<(), anyhow::Error>;
+async fn send(&self, data: whatsapp_rust::bytes::Bytes) -> Result<(), TransportError>;
 ```
 
 **Parameters:**
@@ -49,7 +49,7 @@ async fn send(&self, data: whatsapp_rust::bytes::Bytes) -> Result<(), anyhow::Er
 
 **Returns:**
 - `Ok(())` on success
-- `Err(anyhow::Error)` on failure
+- `Err(TransportError)` on failure
 
 **Example:**
 ```rust
@@ -97,7 +97,7 @@ pub trait TransportFactory: MaybeSendSync {
     /// Creates a new transport and returns it along with a stream of events
     async fn create_transport(
         &self,
-    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), anyhow::Error>;
+    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), TransportError>;
 }
 ```
 
@@ -114,7 +114,7 @@ Establishes a new connection and returns both the transport handle and an event 
 ```rust
 async fn create_transport(
     &self,
-) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), anyhow::Error>;
+) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), TransportError>;
 ```
 
 **Returns:**
@@ -410,7 +410,7 @@ let (transport, events) = from_websocket(ws);
 
 ```rust
 use whatsapp_rust::transport::from_websocket;
-use whatsapp_rust::wacore::net::{Transport, TransportEvent, TransportFactory};
+use whatsapp_rust::wacore::net::{Transport, TransportError, TransportEvent, TransportFactory};
 
 struct MyTransportFactory;
 
@@ -418,7 +418,7 @@ struct MyTransportFactory;
 impl TransportFactory for MyTransportFactory {
     async fn create_transport(
         &self,
-    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), anyhow::Error> {
+    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), TransportError> {
         // Your custom connection logic here
         let ws = establish_custom_websocket().await?;
         Ok(from_websocket(ws))
@@ -438,7 +438,7 @@ The transport layer provides two approaches for proxy support, depending on your
 
 ```rust
 use whatsapp_rust::transport::from_websocket;
-use whatsapp_rust::wacore::net::{Transport, TransportEvent, TransportFactory};
+use whatsapp_rust::wacore::net::{Transport, TransportError, TransportEvent, TransportFactory};
 
 struct ProxyTransportFactory {
     proxy_url: String,
@@ -448,7 +448,7 @@ struct ProxyTransportFactory {
 impl TransportFactory for ProxyTransportFactory {
     async fn create_transport(
         &self,
-    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), anyhow::Error> {
+    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), TransportError> {
         // 1. Connect to proxy
         let proxy_stream = connect_to_proxy(&self.proxy_url).await?;
 
@@ -497,7 +497,7 @@ Enable the `danger-skip-tls-verify` feature to disable certificate verification:
 
 ```toml
 [dependencies]
-whatsapp-rust-tokio-transport = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", features = ["danger-skip-tls-verify"] }
+whatsapp-rust-tokio-transport = { version = "0.8", features = ["danger-skip-tls-verify"] }
 ```
 
 This allows connecting through MITM proxies or self-signed certificates.
@@ -583,14 +583,14 @@ You can implement custom transports for different runtimes or protocols.
 ```rust
 use async_trait::async_trait;
 use std::sync::Arc;
-use whatsapp_rust::wacore::net::{Transport, TransportEvent, TransportFactory};
+use whatsapp_rust::wacore::net::{Transport, TransportError, TransportEvent, TransportFactory};
 
 /// A mock transport that does nothing
 pub struct MockTransport;
 
 #[async_trait]
 impl Transport for MockTransport {
-    async fn send(&self, _data: whatsapp_rust::bytes::Bytes) -> Result<(), anyhow::Error> {
+    async fn send(&self, _data: whatsapp_rust::bytes::Bytes) -> Result<(), TransportError> {
         // Silently succeed
         Ok(())
     }
@@ -613,7 +613,7 @@ impl MockTransportFactory {
 impl TransportFactory for MockTransportFactory {
     async fn create_transport(
         &self,
-    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), anyhow::Error>
+    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), TransportError>
     {
         let (_tx, rx) = async_channel::bounded(1);
         Ok((Arc::new(MockTransport), rx))
@@ -636,7 +636,7 @@ pub struct TcpTransport {
 
 #[async_trait]
 impl Transport for TcpTransport {
-    async fn send(&self, data: whatsapp_rust::bytes::Bytes) -> Result<(), anyhow::Error> {
+    async fn send(&self, data: whatsapp_rust::bytes::Bytes) -> Result<(), TransportError> {
         let mut writer = self.writer.lock().await;
         writer.write_all(&data).await?;
         Ok(())
@@ -663,7 +663,7 @@ impl TcpTransportFactory {
 impl TransportFactory for TcpTransportFactory {
     async fn create_transport(
         &self,
-    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), anyhow::Error>
+    ) -> Result<(Arc<dyn Transport>, async_channel::Receiver<TransportEvent>), TransportError>
     {
         let stream = TcpStream::connect(&self.address).await?;
         let (reader, writer) = tokio::io::split(stream);
@@ -763,6 +763,6 @@ use whatsapp_rust::transport::TokioWebSocketTransportFactory;
 let factory = TokioWebSocketTransportFactory::new().with_dialer(dialer);
 ```
 
-Implement `dial(&self, host: &str, port: u16) -> Result<BoxedStream, anyhow::Error>` using the crate's async-trait convention. Return a connected byte stream before TLS. `with_dialer` retains the factory's connector, TLS session reuse, Origin, and upgrade logic. The dial future is awaited inside the client's transport timeout; cancellation drops it and its owned stream. Avoid detached connect tasks.
+Implement `dial(&self, host: &str, port: u16) -> Result<BoxedStream, TokioTransportError>` using the crate's async-trait convention. Return a connected byte stream before TLS. `with_dialer` retains the factory's connector, TLS session reuse, Origin, and upgrade logic. The dial future is awaited inside the client's transport timeout; cancellation drops it and its owned stream. Avoid detached connect tasks.
 
 Use `from_websocket` when the host already owns an upgraded WebSocket. That path intentionally transfers the upgrade responsibility to the caller.

@@ -140,17 +140,7 @@ The timestamp may be `None` if the server doesn't provide it.
 
 All methods return `Result<T, BlockingError>`:
 
-```rust
-#[non_exhaustive]
-pub enum BlockingError {
-    #[error("{0}")]
-    Iq(#[from] IqError),
-    #[error("invalid blocklist target: {0}")]
-    InvalidJid(String),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+See the [v0.8.0 `BlockingError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/blocking.rs).
 
 **Variants:**
 - `Iq` — Wraps an IQ request failure (timeout, server error, etc.)

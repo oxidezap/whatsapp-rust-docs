@@ -177,7 +177,7 @@ Both calls send one mutation per message. There is no batch form on the wire, ma
 
 Label edits, chat assignments, message assignments and sublist changes arrive through the event bus. The first three carry the underlying app-state action. `LabelSublistUpdate` instead carries a typed upsert/removal keyed by `(predefined_id, chat_jid)`; it does not assign the parent label.
 
-The four-event example below targets [main snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c). Use the [migration dependency pin](/guides/rust-api-migration#select-the-source-and-profile) for it. See [sublist semantics](/concepts/events#labelsublistupdate) for unknown numeric IDs, timestamps, replay and consumer storage.
+The four-event example below targets [v0.8.0](https://github.com/oxidezap/whatsapp-rust/tree/v0.8.0). Use the [migration dependency pin](/guides/rust-api-migration#select-the-source-and-profile) for it. See [sublist semantics](/concepts/events#labelsublistupdate) for unknown numeric IDs, timestamps, replay and consumer storage.
 
 ```rust
 use whatsapp_rust::wacore::types::events::Event;
@@ -288,3 +288,28 @@ async fn tag_vip_chats(client: &Arc<Client>) -> anyhow::Result<()> {
 - [Events](/concepts/events) — Handle `LabelEditUpdate`, `LabelAssociationUpdate`, `MessageLabelAssociationUpdate`, and `LabelSublistUpdate`
 - [Chat actions](/api/chat-actions) — Archive, pin, mute, star, and other app-state-synced chat operations
 - [State management](/advanced/state-management) — How app state sync works under the hood
+
+## Read or rebuild synchronized chat labels
+
+`client.labels().view().await?` reads the persisted labels and memberships at this device's verified `regular` app-state position. An uninitialized store and an incomplete snapshot can both have empty results. Use `is_complete_empty()` for a confirmed empty view.
+
+On a store from before v0.8.0, call `client.labels().rebuild().await?` while connected to obtain the current server snapshot. Use `ChatLabelsRebuild::is_complete()` before treating the result as authoritative. A rebuild can stand down while the prior view still reports a synced version. See the [snapshot commit contract](/api/store#atomic-app-state-and-token-operations).
+
+```rust
+use whatsapp_rust::{AppStateError, ChatLabelsView, Client};
+
+pub async fn recover_labels(client: &Client) -> Result<Option<ChatLabelsView>, AppStateError> {
+    let labels = client.labels();
+    let current = labels.view().await?;
+    if current.is_synced() {
+        return Ok(Some(current));
+    }
+
+    let rebuilt = labels.rebuild().await?;
+    if rebuilt.is_complete() {
+        Ok(Some(rebuilt.view))
+    } else {
+        Ok(None)
+    }
+}
+```

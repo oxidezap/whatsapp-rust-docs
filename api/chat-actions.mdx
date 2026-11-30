@@ -134,20 +134,21 @@ pub async fn mute_chat_until(
 
 **Example:**
 ```rust
-use whatsapp_rust::{anyhow, chrono::{Utc, Duration}};
+use std::time::Duration;
+use whatsapp_rust::time;
 
 let jid: Jid = "15551234567@s.whatsapp.net".parse()?;
 
 // Mute for 8 hours
-let mute_until = Utc::now() + Duration::hours(8);
+let mute_until = time::now_utc().checked_add(Duration::from_secs(8 * 60 * 60)).ok_or("mute time out of range")?;
 client.chat_actions()
-    .mute_chat_until(&jid, mute_until.timestamp_millis())
+    .mute_chat_until(&jid, mute_until.as_millis())
     .await?;
 
 // Mute for 1 week
-let mute_until = Utc::now() + Duration::weeks(1);
+let mute_until = time::now_utc().checked_add(Duration::from_secs(7 * 24 * 60 * 60)).ok_or("mute time out of range")?;
 client.chat_actions()
-    .mute_chat_until(&jid, mute_until.timestamp_millis())
+    .mute_chat_until(&jid, mute_until.as_millis())
     .await?;
 ```
 
@@ -623,16 +624,7 @@ use whatsapp_rust::wacore::types::events::Event;
 
 All methods return `Result<(), AppStateError>`:
 
-```rust
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum AppStateError {
-    #[error("invalid app-state request: {0}")]
-    InvalidRequest(String),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+See the [v0.8.0 `AppStateError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/chat_actions.rs).
 
 You'll encounter these most often:
 - `InvalidRequest` — you passed an invalid timestamp to `mute_chat_until` or omitted `participant_jid` for a group operation
@@ -653,14 +645,15 @@ match client.chat_actions().mute_chat_until(&jid, 0).await {
 ```rust
 use whatsapp_rust::Client;
 use whatsapp_rust::wacore_binary::jid::Jid;
-use whatsapp_rust::{anyhow, chrono::{Utc, Duration}};
+use std::time::Duration;
+use whatsapp_rust::time;
 use std::sync::Arc;
 
 async fn organize_chats(
     client: &Arc<Client>,
     important_target: whatsapp_rust::MessageRef<'_>,
     old_target: whatsapp_rust::MessageRef<'_>,
-) -> anyhow::Result<()> {
+) -> Result<(), Box<dyn std::error::Error>> {
     let important_chat = important_target.chat().clone();
     let noisy_group: Jid = "123456789@g.us".parse()?;
     let old_chat = old_target.chat().clone();
@@ -669,9 +662,9 @@ async fn organize_chats(
     client.chat_actions().pin_chat(&important_chat).await?;
     
     // Mute noisy group for 1 week
-    let mute_until = Utc::now() + Duration::weeks(1);
+    let mute_until = time::now_utc().checked_add(Duration::from_secs(7 * 24 * 60 * 60)).ok_or("mute time out of range")?;
     client.chat_actions()
-        .mute_chat_until(&noisy_group, mute_until.timestamp_millis())
+        .mute_chat_until(&noisy_group, mute_until.as_millis())
         .await?;
     
     // Archive old conversations

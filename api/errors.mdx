@@ -3,78 +3,21 @@ title: Error Types
 description: Typed error reference for all whatsapp-rust public APIs
 ---
 
-Public operations expose typed errors with their source chains. Match extensible errors with a fallback arm. Use `?` to propagate into an erased `anyhow` return boundary when needed.
+Public operations expose typed errors with their source chains. Match extensible errors with a fallback arm. Use `?` to propagate these errors into your application's error type.
 
-`Client::download` and `download_to_writer` return `ClientDownloadError`; upload currently returns `anyhow::Error`. `logout()` returns `LogoutReport` with separate deregistration and shutdown outcomes. See [lifecycle reports](/api/client#logout) and [download outcomes](/api/download#clientdownloaderror).
+`Client::download` and `download_to_writer` return `ClientDownloadError`; upload returns `ClientUploadError`. `logout()` returns `LogoutReport` with separate deregistration and shutdown outcomes. See [lifecycle reports](/api/client#logout) and [download outcomes](/api/download#clientdownloaderror).
 
 `ErrorChainExt` recovers `server_rejection()`, `http_status()`, `is_timeout()`, `is_transport_unavailable()`, and `store_failure()` from typed source chains without parsing display strings. See [error chain recovery](#error-chain-recovery).
 
 ## Error hierarchy
 
-```
-ClientError          (transport/connection base — embedded by select domain errors)
-  ├── NotConnected
-  ├── Socket(SocketError)
-  ├── EncryptSend(EncryptSendError)
-  ├── NotLoggedIn
-  ├── Iq(IqError)
-  └── Internal(anyhow::Error)
+Use the return type for the operation you called. `ConnectError` describes connection setup and readiness, `IqError` describes request and response handling, and `SignalMaintenanceError` describes explicit Signal maintenance. A domain error can retain a lower-level error as its source.
 
-ConnectError          (Client::connect, wait_for_socket_ready, wait_for_session_ready)
-  ├── AlreadyConnected
-  ├── NotActivated
-  ├── Shutdown
-  ├── Paused
-  ├── Timeout { stage: ConnectStage, timeout: Duration }
-  ├── Version(anyhow::Error)
-  ├── Transport(anyhow::Error)
-  └── Handshake(HandshakeError)
-
-SignalMaintenanceError  (Client::rotate_signed_pre_key, Client::flush_pending_signal_state)
-  ├── CorruptKey(String)
-  ├── Storage(anyhow::Error)
-  ├── Iq(IqError)
-  ├── Signal(SignalProtocolError)
-  ├── DrainCommitFailed
-  └── DrainShuttingDown
-
-MessageEditError      (EncryptedEdit / SecretEncrypted target-key resolvers)
-  ├── InvalidTargetJid { field, source: JidError }
-  └── MissingTargetSender
-
-IqError              (IQ request failures — embedded by most domain errors)
-  ├── Timeout
-  ├── NotConnected
-  ├── Socket(SocketError)
-  ├── EncryptSend(EncryptSendError)
-  ├── ClientState(Box<ClientError>)
-  ├── Disconnected(Box<Node>)
-  ├── ServerError
-  ├── UnexpectedResponseType
-  ├── InternalChannelClosed
-  ├── DuplicateRequestId(String)
-  ├── EncodeError
-  └── ParseError
-
-BotMessageError      (wacore::bot_message::decrypt_bot_message — wacore crate, not whatsapp_rust)
-  ├── InvalidSecretLength
-  ├── InvalidIvLength
-  ├── PayloadTooShort
-  ├── KeyDerivation
-  └── AuthenticationFailed
-```
-
-Domain errors that embed `IqError` or `ClientError` via `#[from]` propagate those failures automatically via `?`. Some errors (e.g. `AppStateError`, `SignalError`) use internal `anyhow::Error` wrapping instead and do not have `Iq` or `Client` variants.
-
-<Note>
-`ConnectError` and `SignalMaintenanceError` are **not** variants of `ClientError` — they are separate top-level error types returned directly by their respective methods (previously those methods returned bare `anyhow::Error`). `ClientError::AlreadyConnected` was removed in PR #1090; the equivalent case now lives on `ConnectError::AlreadyConnected`.
-</Note>
+`HttpClient` returns `HttpError`. Transport implementations return `TransportError`, a boxed error that retains the adapter's cause. Cache and storage implementations return `CacheResult<T>` and the store's typed result. Treat returned HTTP statuses separately from adapter errors.
 
 ## Error chain recovery
 
-Added in PR #1100. Before this, `#[error(transparent)]` on a wrapping variant made `Display` forward to the inner error but also made `source()` forward to *that error's own* source — so the wrapped error itself was never reachable, and a consumer walking `source()` to find (say) a `403` from the server lost the typed node and was left parsing `Display` text. Every `transparent` in the crate (46 occurrences) is now `#[error("{0}")]`: byte-identical `Display` output, but `source()` now returns the wrapped error itself, so it can be downcast.
-
-`ErrorChainExt` is a blanket-implemented trait (`impl<E: std::error::Error> ErrorChainExt for E`) that turns that walk into a few type-agnostic questions, so a domain error added later answers them without implementing anything:
+Wrapping errors retain the wrapped error in `source()`, where you can recover its type. `ErrorChainExt` provides the following methods on concrete errors and error trait objects.
 
 ```rust
 pub trait ErrorChainExt {
@@ -89,8 +32,8 @@ pub trait ErrorChainExt {
 
 - `sources()` — an iterator over the error and everything reachable from it via `source()`, nearest first. Use this to recover a domain type the other methods don't model.
 - `server_rejection()` — the [`ServerRejection`](#serverrejection) behind this error, if any of the three types that can carry one (`wacore::request::IqError`, `crate::request::IqError`, or the crate-boundary `ServerErrorCode`) appear anywhere in the chain. Reports IQ-level rejections only — `MexError::ExtensionError`'s `code` is a GraphQL extension code, a different space from the IQ `code` attribute, so it is deliberately not reported here.
-- `http_status()` — added in PR #1195. Recovers the HTTP status code behind this error, if any, from a [`HttpStatusError`](#httpstatuserror) node anywhere in the chain. Populated by `Client::download`/`download_to_writer`/`download*`, `Client::upload`/`upload_stream`, `Client::fetch_sticker_pack`, and the internal app-version fetch behind `Client::connect` (`sw.js`, or the Facebook JS SDK bundle on `wasm32`; see [HTTP Client](/api/http-client#the-version-fetch-does-not-pool-a-connection)). Each of those attaches the status only when the client refused a *completed* HTTP exchange. `None` does not mean no HTTP exchange happened — a body that downloaded fine and then failed decryption or hash validation also reports `None`, since no refused status was ever attached. Treat `None` as "no typed refusal is on the chain," not as "nothing came back from the CDN," and inspect the underlying cause instead of assuming it is always the caller's own bug. Kept separate from `server_rejection()` — a CDN refusing a byte range and the chat server refusing a stanza are different layers with different remedies, so one accessor answering for both would report a number while hiding which thing to retry.
-- `is_timeout()` — whether the operation ran out of time: a request that got no answer, or a connect/handshake step that never completed.
+- `http_status()` recovers a status attached to a completed HTTP exchange the SDK refused. A download can also fail after the body arrives, for example during decryption or hash validation. Inspect the source chain when this method returns `None`.
+- `is_timeout()` recognizes IQ, connection, handshake, and HTTP adapter timeouts.
 - `is_transport_unavailable()` — whether the failure was the transport being gone (disconnected, socket/channel closed) rather than the operation being refused. Mirrors the judgement the send and receive paths already make internally when deciding whether a failure is worth retrying.
 - `store_failure()` — the `StoreError` behind this error, if a persistence backend failed anywhere in the chain.
 
@@ -110,14 +53,14 @@ match client.groups().set_description(&jid, Some(desc), PreviousDescription::Res
 }
 ```
 
-From a caller holding `anyhow::Error` rather than a typed error, annotate the cast — `anyhow::Error` has two `AsRef<dyn Error>` impls, and both are covered:
+If your application uses `anyhow::Error`, give the `as_ref()` result an explicit type to select its `AsRef` implementation.
 
 ```rust
 let cause: &(dyn std::error::Error + 'static) = err.as_ref();
 if cause.is_timeout() { /* ... */ }
 ```
 
-Call `http_status()` directly on typed download errors. An upload error returned as `anyhow::Error` uses the annotated `as_ref()` projection above:
+Call `http_status()` directly on `ClientDownloadError` or `ClientUploadError`.
 
 ```rust
 use whatsapp_rust::ErrorChainExt;
@@ -192,7 +135,7 @@ pub struct HttpStatusError {
 }
 ```
 
-The download and upload paths retain `HttpStatusError` in their error source chains. Typed `ClientDownloadError` and erased upload errors both expose that status through `ErrorChainExt::http_status()`. Re-exported as `whatsapp_rust::http::HttpStatusError`.
+The download and upload paths retain `HttpStatusError` in their error source chains. `ClientDownloadError` and `ClientUploadError` expose that status through `ErrorChainExt::http_status()`. Re-exported as `whatsapp_rust::http::HttpStatusError`.
 
 <Note>
 Rendering changed alongside the `source()` fix: a wrapping variant's `Display` still prints exactly what it wraps, so code that concatenates every node in a chain (a logging layer, a `display_chain` helper) now sees the same sentence repeated once per wrapping variant — e.g. `CommunityError::Group(GroupError::Iq(..))` is three nodes rendering one sentence three times. That repetition is the cost of keeping the wrapped error downcastable. Print the innermost cause, or collapse equal neighbours, rather than joining every node in the chain.
@@ -228,47 +171,15 @@ Rendering changed alongside the `source()` fix: a wrapping variant's `Display` s
 
 ### SendError
 
-```rust
-#[non_exhaustive]
-pub enum SendError {
-    #[error("{0}")]
-    Client(ClientError),
-    #[error("client is not logged in")]
-    NotLoggedIn,
-    #[error("IQ request failed: {0}")]
-    Iq(#[from] IqError),
-    #[error("invalid send request: {0}")]
-    InvalidRequest(String),
-    #[error("{0}")]
-    NoRecipientDevice(#[source] wacore::send::NoRecipientDeviceError),
-    #[error("{0}")]
-    PrimaryDeviceRejected(#[source] wacore::send::PrimaryDeviceRejected),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
-
 `NoRecipientDevice` — added in PR #1299. A DM had no recipient device available: every resolved recipient device failed encryption, or no recipient device resolved for a non-self destination, so nothing was sent. Distinct from a transport failure: the connection is fine and the message id was never on the wire. The useful retry is `SendOptions::default().with_device_freshness(Freshness::Refresh)` passed to [`send(SendRequest)`](/api/send#send), which forces the recipient's device list to re-resolve instead of reading the cached one. An immediate resend with the same (cached) options would hit the same empty result. Wraps [`NoRecipientDeviceError`](#norecipientdeviceerror), the typed cause from `wacore`, reachable via `source()`.
 
 `PrimaryDeviceRejected` — added in [PR #1362](https://github.com/oxidezap/whatsapp-rust/pull/1362). The pre-key fetch that establishes sessions ahead of a DM send got back a `406` naming a primary device (device 0), either the recipient's or the sender's own, so nothing was built or sent. This mirrors WA Web's `ensureE2ESessions`, which throws on a named rejection unless every rejected device is a companion (`device != null && device !== DEFAULT_DEVICE_ID`). A companion's `406`, and any non-406 rejection code even on a primary, behave as before: refreshed and skipped, not fatal. The device lists the fetch named are already refreshed by the time this returns, so retry immediately — the retry re-resolves them instead of repeating the same question. This is distinct from `NoRecipientDevice`: that variant means encryption was attempted and failed, or had nothing to attempt, while `PrimaryDeviceRejected` means the fetch that would have supplied key material was refused outright, before encryption started.
 
+[v0.8.0 definition of `SendError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/send/mod.rs)
+
 #### NoRecipientDeviceError
 
 Added in PR #1299, in `wacore::send`. The typed cause carried by `SendError::NoRecipientDevice`.
-
-```rust
-#[non_exhaustive]
-pub enum NoRecipientDeviceError {
-    #[error("encryption failed for all {attempted} recipient device(s)")]
-    EncryptionFailed {
-        attempted: usize,
-        #[source]
-        source: anyhow::Error,
-    },
-    #[error("no device resolved for the recipient")]
-    Unresolved,
-}
-```
 
 **Variants:**
 - `EncryptionFailed` — every device resolved for the recipient was attempted and none produced an `<enc>` node. `attempted` is the device count; `source` is the first per-device failure (a missing session, a refused pre-key bundle), reachable via `source()`.
@@ -276,243 +187,77 @@ pub enum NoRecipientDeviceError {
 
 Not returned when every one of the sender's *own* devices fails to encrypt in a self chat — that stays on the pre-existing `Internal` catch-all, since it isn't about a recipient at all.
 
-### GroupError
+[v0.8.0 definition of `NoRecipientDeviceError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/send/dm.rs)
 
-```rust
-#[non_exhaustive]
-pub enum GroupError {
-    #[error("{0}")]
-    Iq(#[from] IqError),
-    #[error("{0}")]
-    Mex(#[from] MexError),
-    #[error("invalid group request: {0}")]
-    InvalidRequest(String),
-    #[error("the group description changed since it was read")]
-    DescriptionConflict,
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+### GroupError
 
 `DescriptionConflict` (added in PR #1097) is returned by [`Groups::set_description`](/api/groups#set_description) when the `prev` token no longer matches the group's current description — see [`GroupError` in the groups reference](/api/groups#grouperror).
 
+[v0.8.0 definition of `GroupError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/groups.rs)
+
 ### BlockingError
 
-```rust
-#[non_exhaustive]
-pub enum BlockingError {
-    #[error("{0}")]
-    Iq(#[from] IqError),
-    #[error("invalid blocklist target: {0}")]
-    InvalidJid(String),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+[v0.8.0 definition of `BlockingError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/blocking.rs)
 
 ### BusinessError
 
-```rust
-#[non_exhaustive]
-pub enum BusinessError {
-    #[error("MEX request failed")]
-    Mex(#[from] MexError),
-    #[error("IQ request failed")]
-    Request(#[from] IqError),
-    #[error("invalid business profile update")]
-    InvalidUpdate(#[from] BusinessProfileUpdateError),
-    #[error("malformed {operation} response: {detail}")]
-    MalformedResponse {
-        operation: &'static str,
-        detail: String,
-    },
-}
-```
-
 `get_catalog`, `get_collections`, and `get_order` go over MEX; `update_profile`, `set_cover_photo`, and `remove_cover_photo` go over IQ. `InvalidUpdate` is client-side validation on `update_profile` — see [`BusinessProfileUpdateError` in the business reference](/api/business#validation) for every rejection reason.
+
+[v0.8.0 definition of `BusinessError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/business.rs)
 
 ### AppStateError
 
 Shared by `ChatActions` and `Labels`.
 
-```rust
-#[non_exhaustive]
-pub enum AppStateError {
-    #[error("invalid app-state request: {0}")]
-    InvalidRequest(String),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+[v0.8.0 definition of `AppStateError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/chat_actions.rs)
 
 ### ChatStateError
 
-```rust
-#[non_exhaustive]
-pub enum ChatStateError {
-    #[error("{0}")]
-    Client(#[from] ClientError),
-}
-```
+[v0.8.0 definition of `ChatStateError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/chatstate.rs)
 
 ### CommunityError
 
-```rust
-#[non_exhaustive]
-pub enum CommunityError {
-    #[error("{0}")]
-    Iq(#[from] IqError),
-    #[error("{0}")]
-    Mex(#[from] MexError),
-    #[error("{0}")]
-    Group(#[from] GroupError),
-    #[error("invalid community request: {0}")]
-    InvalidRequest(String),
-}
-```
+[v0.8.0 definition of `CommunityError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/community.rs)
 
 ### ContactError
 
-```rust
-#[non_exhaustive]
-pub enum ContactError {
-    #[error("{0}")]
-    Iq(#[from] IqError),
-    #[error("unsupported contact JID: {0}")]
-    InvalidJid(String),
-    #[error("{0}")]
-    Username(#[from] UsernameLookupError),
-}
-```
-
 `Username` is returned by [`Contacts::find_by_username`](/api/contacts#find_by_username) when the given handle can't be turned into a valid username lookup (wrong length, or a username key usync's own validation rejects) — see [`UsernameLookupError` in the contacts reference](/api/contacts#error-handling).
+
+[v0.8.0 definition of `ContactError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/contacts.rs)
 
 ### NewsletterError
 
-```rust
-#[non_exhaustive]
-pub enum NewsletterError {
-    #[error("{0}")]
-    Mex(#[from] MexError),
-    #[error("{0}")]
-    Iq(#[from] IqError),
-    #[error("{0}")]
-    Client(#[from] ClientError),
-    #[error("invalid newsletter request: {0}")]
-    InvalidRequest(String),
-    #[error("newsletter not found: {0}")]
-    NotFound(Jid),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
-
 `NotFound` is returned by [`Newsletter::get_metadata`](/api/newsletter#get_metadata) when no channel exists behind a well-formed newsletter JID. A malformed server response still returns `InvalidRequest`.
+
+[v0.8.0 definition of `NewsletterError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/newsletter.rs)
 
 ### PollError
 
-```rust
-#[non_exhaustive]
-pub enum PollError {
-    #[error("{0}")]
-    Send(#[from] SendError),
-    #[error("invalid poll: {0}")]
-    InvalidPoll(String),
-    #[error("client is not logged in")]
-    NotLoggedIn,
-    #[error("poll vote crypto failed: {0}")]
-    Crypto(#[source] anyhow::Error),
-}
-```
+[v0.8.0 definition of `PollError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/polls.rs)
 
 ### ProfileError
 
-```rust
-#[non_exhaustive]
-pub enum ProfileError {
-    #[error("{0}")]
-    Iq(#[from] IqError),
-    #[error("{0}")]
-    Client(#[from] ClientError),
-    #[error("invalid argument: {0}")]
-    InvalidArgument(String),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+[v0.8.0 definition of `ProfileError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/profile.rs)
 
 ### SignalError
 
-```rust
-#[non_exhaustive]
-pub enum SignalError {
-    #[error("{0}")]
-    Protocol(#[from] SignalProtocolError),
-    #[error("unsupported signal operation: {0}")]
-    Unsupported(String),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+[v0.8.0 definition of `SignalError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/signal.rs)
 
 ### TcTokenError
 
-```rust
-#[non_exhaustive]
-pub enum TcTokenError {
-    #[error("{0}")]
-    Iq(#[from] IqError),
-    #[error("{0}")]
-    Store(#[from] StoreError),
-}
-```
+[v0.8.0 definition of `TcTokenError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/tctoken.rs)
 
 ### MediaReuploadError
 
 Reupload errors distinguish missing local LID, conflicting requests, phased timeout or waiter closure, and receipt rejection with its optional numeric code and original response. Client and internal causes use `Arc` so coalesced callers retain the same cause. See [reupload errors](/api/media-reupload#error-handling).
 
+[v0.8.0 definition of `MediaReuploadError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/media_reupload.rs)
+
 ### PresenceError
 
-```rust
-#[non_exhaustive]
-pub enum PresenceError {
-    #[error("cannot send presence without a push name set")]
-    PushNameEmpty,
-    #[error("{0}")]
-    Client(#[from] ClientError),
-    #[error("{0}")]
-    Other(#[from] anyhow::Error),
-}
-```
+[v0.8.0 definition of `PresenceError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/presence.rs)
 
 ### ConnectError
-
-Returned by [`Client::connect`](/api/client#connect), [`Client::wait_for_socket_ready`](/api/client#wait_for_socket_ready), and [`Client::wait_for_session_ready`](/api/client#wait_for_session_ready). Added in PR #1090, replacing bare `anyhow::Error` on all three methods. As of PR #1258, `connect()`'s success case changed too — it resolves to `Result<Connection<'_>, ConnectError>` rather than `Result<(), ConnectError>`; see [`Connection`](/api/client#connection).
-
-```rust
-#[non_exhaustive]
-pub enum ConnectError {
-    #[error("client is already connected")]
-    AlreadyConnected,
-    #[error("client construction did not activate")]
-    NotActivated,
-    #[error("client has been shut down")]
-    Shutdown,
-    #[error("client is paused")]
-    Paused,
-    #[error("{stage} timed out after {timeout:?}")]
-    Timeout {
-        stage: ConnectStage,
-        timeout: std::time::Duration,
-    },
-    #[error("failed to resolve app version")]
-    Version(#[source] anyhow::Error),
-    #[error("failed to open transport")]
-    Transport(#[source] anyhow::Error),
-    #[error("{0}")]
-    Handshake(#[from] crate::handshake::HandshakeError),
-}
-```
 
 **Variants:**
 - `AlreadyConnected` — a connection is already up, or another `connect()` attempt is already in flight. This is the old `ClientError::AlreadyConnected` case, moved here.
@@ -525,49 +270,17 @@ pub enum ConnectError {
 
 Added in PR #1100: `ConnectError::is_timeout()` is an exhaustively-matched method that reports `true` for `Timeout` and for a `Handshake(e)` where `e.is_timeout()` (`HandshakeError` gained the same method). Prefer [`ErrorChainExt::is_timeout()`](#error-chain-recovery) unless you specifically hold a `ConnectError` and want to skip the chain walk.
 
+[v0.8.0 definition of `ConnectError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client.rs)
+
 #### ConnectStage
 
 The step of the connect flow a `ConnectError::Timeout` refers to:
 
-```rust
-#[non_exhaustive]
-pub enum ConnectStage {
-    /// Resolving the app version advertised to the server.
-    VersionFetch,
-    /// Opening the underlying transport.
-    Transport,
-    /// Waiting for the noise socket, which is ready before login.
-    Socket,
-    /// Waiting for login plus the critical app state sync to finish.
-    Ready,
-}
-```
-
 Both `ConnectError` and `ConnectStage` are re-exported from the crate root (`whatsapp_rust::ConnectError`, `whatsapp_rust::ConnectStage`) and from `whatsapp_rust::prelude`.
 
+[v0.8.0 definition of `ConnectStage`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client.rs)
+
 ### SignalMaintenanceError
-
-Returned by [`Client::rotate_signed_pre_key`](/api/client#signed-pre-key-rotation) and [`Client::flush_pending_signal_state`](/api/client#flush_pending_signal_state). Added in PR #1090, replacing bare `anyhow::Error` on both methods. The split that matters to a caller is corruption versus everything else: `CorruptKey` will keep failing until the stored material is replaced, while `Storage`, `Iq`, `Signal`, and `DrainCommitFailed` are worth retrying on the same client — none of them mean the local key material itself is bad. `DrainShuttingDown` is different again — it fires because the client itself is being torn down, so retrying the same call on that instance fails the same way; the only recovery is a fresh client.
-
-```rust
-#[non_exhaustive]
-pub enum SignalMaintenanceError {
-    #[error("corrupt signed pre-key material: {0}")]
-    CorruptKey(String),
-    #[error("signal storage failure: {0}")]
-    Storage(#[source] anyhow::Error),
-    #[error("IQ request failed: {0}")]
-    Iq(#[from] IqError),
-    #[error("{0}")]
-    Signal(#[from] SignalProtocolError),
-    #[error(
-        "inbound drain batch commit failed; Signal cache left unflushed so the server redelivers"
-    )]
-    DrainCommitFailed,
-    #[error("client dropping while inbound drain is active; skipping Signal flush")]
-    DrainShuttingDown,
-}
-```
 
 **Variants:**
 - `CorruptKey` — key material is unusable: bad encoding, or a missing/wrong-sized field on a staged signed pre-key. Almost always means a retry would read back the same bytes, so this is not worth retrying without intervention.
@@ -579,23 +292,9 @@ pub enum SignalMaintenanceError {
 
 `SignalMaintenanceError` is re-exported from the crate root as `whatsapp_rust::SignalMaintenanceError`. `Signal::*` methods on the [`Signal`](/api/signal) struct are unaffected — `SignalError` already had `Internal`/`Protocol` variants and now converts `SignalMaintenanceError` via `From` (mapping `Signal(e)` to `SignalError::Protocol(e)` and everything else to `SignalError::Internal`).
 
+[v0.8.0 definition of `SignalMaintenanceError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client.rs)
+
 ### MessageEditError
-
-Returned by `EncryptedEdit::original_sender_jid`, `SecretEncrypted::original_sender_jid`, and `SecretEncrypted::original_sender_for_dispatch` — the target-key sender resolvers used when decrypting `secret_encrypted_message` envelopes (message edits, poll edits/add-option, event edits). Added in PR #1090, replacing bare `anyhow::Error`. Read the [pinned target-key resolvers](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/proto_helpers.rs) when handling an encrypted add-on.
-
-```rust
-#[non_exhaustive]
-pub enum MessageEditError {
-    #[error("invalid {field} in target message key")]
-    InvalidTargetJid {
-        field: &'static str,
-        #[source]
-        source: JidError,
-    },
-    #[error("target message key missing participant and remote_jid")]
-    MissingTargetSender,
-}
-```
 
 **Variants:**
 - `InvalidTargetJid` — a JID carried by the target message key did not parse. `field` names the offending wire field (`"participant"` or `"remoteJid"`); the underlying `JidError` is available via `source()`.
@@ -603,24 +302,12 @@ pub enum MessageEditError {
 
 Both variants mean the peer sent a target message key that cannot be attributed — retrying the same envelope yields the same result. `MessageEditError` is re-exported from the crate root as `whatsapp_rust::MessageEditError`.
 
+[v0.8.0 definition of `MessageEditError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/message_edit.rs)
+
 ### BotMessageError
 
-Returned by `wacore::bot_message::decrypt_bot_message` and its private decryption helper. Added in PR #1261, replacing bare `anyhow::Result`.
-
 <Note>
-Unlike every other error type on this page, `BotMessageError` lives in the `wacore` crate, not `whatsapp_rust` — and its introduction is **a breaking change to `wacore`'s public API**: `decrypt_bot_message`'s return type changed from `anyhow::Result<T>` to `Result<T, BotMessageError>`, so a caller matching on the previous `anyhow::Error` needs to switch to this typed enum.
 </Note>
-
-```rust
-#[non_exhaustive]
-pub enum BotMessageError {
-    InvalidSecretLength,
-    InvalidIvLength,
-    PayloadTooShort,
-    KeyDerivation,
-    AuthenticationFailed,
-}
-```
 
 **Variants:**
 - `InvalidSecretLength` — the bot message secret is not the expected size.
@@ -641,67 +328,17 @@ pub enum BotMessageFailure {
 
 Use `stage()` when you only care whether the envelope, the secret, or the authentication step failed — for metrics or a coarse retry policy — rather than the specific `BotMessageError` variant.
 
-### ClientError (base type)
+[v0.8.0 definition of `BotMessageError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/bot_message.rs)
 
-```rust
-#[non_exhaustive]
-pub enum ClientError {
-    #[error("client is not connected")]
-    NotConnected,
-    #[error("client is not logged in")]
-    NotLoggedIn,
-    #[error("socket error: {0}")]
-    Socket(SocketError),
-    #[error("encrypt/send error: {0}")]
-    EncryptSend(EncryptSendError),
-    #[error("IQ request failed: {0}")]
-    Iq(#[from] IqError),
-    #[error("{0}")]
-    Internal(#[from] anyhow::Error),
-}
-```
+### ClientError (base type)
 
 <Note>
 `AlreadyConnected` was removed from `ClientError` in PR #1090 — it had no remaining constructor once `Client::connect()` moved to [`ConnectError`](#connecterror). If you matched on `ClientError::AlreadyConnected`, switch to `ConnectError::AlreadyConnected`.
 </Note>
 
-### IqError (base type)
+[v0.8.0 definition of `ClientError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client.rs)
 
-```rust
-#[non_exhaustive]
-pub enum IqError {
-    #[error("IQ request timed out")]
-    Timeout,
-    #[error("client is not connected")]
-    NotConnected,
-    #[error("socket error")]
-    Socket(#[from] SocketError),
-    #[error("encrypted send pipeline failed")]
-    EncryptSend(#[from] EncryptSendError),
-    #[error("client state prevented send")]
-    ClientState(#[source] Box<ClientError>),  // boxed to break the ClientError<->IqError cycle
-    #[error("received disconnect node during IQ wait: {0:?}")]
-    Disconnected(Box<Node>),
-    #[error("received a server error response: code={code}, text='{text}'")]
-    ServerError {
-        code: u16,
-        text: String,
-        error_type: Option<String>,
-        backoff: Option<u32>,
-        response: RejectionStanza, // added in PR #1257
-    },
-    #[error("received unexpected IQ response type: {got:?}")]
-    UnexpectedResponseType { got: Option<String> },
-    #[error("internal channel closed unexpectedly")]
-    InternalChannelClosed,
-    #[error("IQ request ID is already in flight: {0}")]
-    DuplicateRequestId(String),
-    #[error("failed to encode IQ request")]
-    EncodeError(#[source] anyhow::Error),
-    #[error("failed to parse IQ response")]
-    ParseError(#[from] anyhow::Error),
-}
-```
+### IqError (base type)
 
 <Note>
 `IqError::ClientState` holds a `Box<ClientError>` (not `ClientError` directly) to break the mutual-size cycle between `ClientError` and `IqError`. Pattern matching needs dereferencing: `IqError::ClientState(e) => { /* *e is a ClientError */ }`.
@@ -710,6 +347,8 @@ pub enum IqError {
 Added in PR #1100: `wacore::request::IqError` gained public `is_timeout()` (`true` only for `Timeout`) and `is_transport_unavailable()` (`true` for `NotConnected`, `Disconnected`, and `InternalChannelClosed`) methods, each an exhaustive match so a future variant has to be classified rather than silently defaulting to `false`. `whatsapp_rust::request::IqError` (the crate-level type shown above, with the extra `Socket`/`EncryptSend`/`ClientState`/`EncodeError`/`ParseError` variants) makes the same judgement internally but does not expose it publicly — go through [`ErrorChainExt`](#error-chain-recovery) instead, which handles both types.
 
 Added in PR #1257: `ServerError` carries `response: RejectionStanza` — see [`RejectionStanza`](#rejectionstanza) above for the preserved node. Matching with `..` is unaffected by this field. A match that already names all four former fields without `..` needs `..` added (or `response` bound too) — Rust rejects a struct pattern missing a field with `E0027`. Constructing the variant by hand (mainly test fixtures) needs updating the same way.
+
+[v0.8.0 definition of `IqError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/request.rs)
 
 ## Handling current errors
 

@@ -287,7 +287,7 @@ Both XX and IK send their first handshake message through `send_first_handshake_
 ```rust
 #[non_exhaustive]
 pub enum HandshakeError {
-    Transport(#[from] anyhow::Error),
+    Transport(TransportError),
     Core(#[from] CoreHandshakeError),
     Timeout,
     /// Producer side of `transport_events` was dropped — distinct from a
@@ -465,7 +465,7 @@ The ceiling does not shrink a single frame that is already too big. The first jo
 
 The whole batch shares the fate of its one `transport.send()` call. A crypto or framing error is detected before any byte reaches the wire. It leaves the write counter untouched. Only the offending job's caller sees the error — every frame already encrypted into the buffer still goes out, because the peer's counters must stay contiguous.
 
-A transport error is different: the peer may have partially or fully received the write, so you can't tell which frames landed. The sender poisons itself, and every waiter in the batch is told the send was lost. `EncryptSendError` wraps an `anyhow::Error`, which isn't `Clone`, so you can't hand each waiter its own copy of the real cause. Instead every waiter gets its own `EncryptSendError` (kind `Transport`) so `SendResult` stays `Result<(), EncryptSendError>` for every caller, and each one's `source` wraps the same shared `Arc<EncryptSendError>` via a small `SharedSendFailure` type — so all of them can still downcast to the one real cause instead of a re-worded copy.
+A transport error is different: the peer may have partially or fully received the write, so you can't tell which frames landed. The sender poisons itself, and every waiter in the batch is told the send was lost. `EncryptSendError` wraps an `Box<dyn std::error::Error + Send + Sync>`, which isn't `Clone`, so you can't hand each waiter its own copy of the real cause. Instead every waiter gets its own `EncryptSendError` (kind `Transport`) so `SendResult` stays `Result<(), EncryptSendError>` for every caller, and each one's `source` wraps the same shared `Arc<EncryptSendError>` via a small `SharedSendFailure` type — so all of them can still downcast to the one real cause instead of a re-worded copy.
 
 A batch that coalesces more than one frame logs at debug level (`noise: coalesced {n} frames into one {bytes}-byte write`) — the only externally visible sign that batching happened.
 
@@ -762,7 +762,7 @@ use bytes::Bytes;
 
 #[async_trait]
 pub trait Transport: Send + Sync {
-    async fn send(&self, data: Vec<u8>) -> Result<(), anyhow::Error>;
+    async fn send(&self, data: Bytes) -> Result<(), TransportError>;
     async fn disconnect(&self);
 }
 
@@ -860,13 +860,13 @@ impl Client {
 The `read_messages_loop` runs inline on whichever task drives the connection — `run()`'s loop, or (as of PR #1258) the caller of [`Connection::read_until_disconnected()`](/api/client#connection) — not spawned, so the keepalive loop (which runs in a separate spawned task) is never blocked by frame processing. This eliminates a class of bugs where a long-running batch of frames (e.g., offline sync) could starve the keepalive timer.
 
 ```rust
-async fn read_messages_loop(self: &Arc<Self>) -> Result<(), anyhow::Error> {
+async fn read_messages_loop(self: &Arc<Self>) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let transport_events = self.transport_events.lock().await.take()
-        .ok_or_else(|| anyhow!("Cannot start message loop: not connected"))?;
+        .ok_or_else(|| std::io::Error::other("Cannot start message loop: not connected"))?;
     // Noise socket is stable for the lifetime of this loop; resolve once
     // instead of locking the mutex on every inbound frame.
     let noise_socket = self.get_noise_socket()
-        .map_err(|_| anyhow!("Cannot start message loop: no noise socket"))?;
+        .map_err(|_| std::io::Error::other("Cannot start message loop: no noise socket"))?;
     let mut frame_decoder = FrameDecoder::new();
 
     loop {
@@ -1042,11 +1042,11 @@ pub enum EncryptSendErrorKind {
 #[non_exhaustive]
 pub struct EncryptSendError {
     pub kind: EncryptSendErrorKind,
-    pub source: anyhow::Error,
+    pub source: Box<dyn std::error::Error + Send + Sync>,
 }
 ```
 
-`EncryptSendError` is one struct with a `kind` and a single `source: anyhow::Error` field, not a distinct payload per kind — there are no `plaintext_buf`/`out_buf` fields to recover. For `Crypto`/`Transport`/`Framing`/`Join`, `source` is the real downstream error: `Cipher` wraps a `NoiseError` (from `wacore::handshake`), which itself carries a typed `CryptoProviderError` source, and walking the chain with `std::error::Error::source()` lets callers downcast to the original AES-GCM, libsignal, or binary-protocol error without parsing strings. `Poisoned`'s source is different in kind: there is no downstream failure to wrap, since the poisoning is detected in-process rather than reported by a lower layer, so its source is a fixed explanatory message (`"noise sender disabled after a transport failure; reconnect to rekey"`) rather than something to downcast.
+`EncryptSendError` is one struct with a `kind` and a single `source: Box<dyn std::error::Error + Send + Sync>` field, not a distinct payload per kind — there are no `plaintext_buf`/`out_buf` fields to recover. For `Crypto`/`Transport`/`Framing`/`Join`, `source` is the real downstream error: `Cipher` wraps a `NoiseError` (from `wacore::handshake`), which itself carries a typed `CryptoProviderError` source, and walking the chain with `std::error::Error::source()` lets callers downcast to the original AES-GCM, libsignal, or binary-protocol error without parsing strings. `Poisoned`'s source is different in kind: there is no downstream failure to wrap, since the poisoning is detected in-process rather than reported by a lower layer, so its source is a fixed explanatory message (`"noise sender disabled after a transport failure; reconnect to rekey"`) rather than something to downcast.
 
 `is_transport_unavailable()` returns `true` for `Transport`, `ChannelClosed`, **and** `Poisoned` — all three mean the same thing to a caller: stop retrying on this connection and reconnect.
 

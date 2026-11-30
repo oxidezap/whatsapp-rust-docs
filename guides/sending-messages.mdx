@@ -4,7 +4,7 @@ description: Send content, preserve target identity and use request objects when
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Send text or protobuf content
@@ -14,7 +14,7 @@ use whatsapp_rust::{Client, Jid};
 use whatsapp_rust::proto_helpers::MessageBuilderExt;
 use whatsapp_rust::waproto::whatsapp::Message;
 
-async fn send(client: &Client, chat: &Jid) -> whatsapp_rust::anyhow::Result<()> {
+async fn send(client: &Client, chat: &Jid) -> Result<(), Box<dyn std::error::Error>> {
     client.send_text(chat, "Hello").await?;
     let sent = client.send_message(chat, Message::text("Next message")).await?;
     client.send_reaction(&sent.message_ref()?, "👍").await?;
@@ -51,7 +51,7 @@ async fn forward_with_options(
     destination: &Jid,
     original: &Message,
     extra_nodes: Vec<Node>,
-) -> whatsapp_rust::anyhow::Result<()> {
+) -> Result<(), Box<dyn std::error::Error>> {
     let options = SendOptions::default().with_extra_stanza_nodes(extra_nodes);
     client.send(
         SendRequest::new(destination, original.prepare_for_forward())
@@ -75,13 +75,13 @@ For exact signatures, use the pinned source links in [the send reference](/api/s
 Send an `AlbumMessage` parent declaring the image/video counts, then link each prepared media message using `wrap_as_album_child`. Children are separate sends; cancelling midway does not roll back the parent or earlier children.
 
 ```rust
-use whatsapp_rust::{Client, Jid, buffa, waproto::whatsapp as wa};
+use whatsapp_rust::{Client, Jid, waproto::whatsapp as wa};
 use whatsapp_rust::proto_helpers::wrap_as_album_child;
 
-async fn album(client: &Client, chat: &Jid, images: Vec<wa::Message>) -> whatsapp_rust::anyhow::Result<()> {
+async fn album(client: &Client, chat: &Jid, images: Vec<wa::Message>) -> Result<(), Box<dyn std::error::Error>> {
     let parent = {
         let mut value = wa::Message::default();
-        value.album_message = buffa::MessageField::some({
+        value.album_message = whatsapp_rust::protobuf::MessageField::some({
             let mut value = wa::message::AlbumMessage::default();
             value.expected_image_count = Some(images.len().try_into()?);
             value.expected_video_count = Some(0);

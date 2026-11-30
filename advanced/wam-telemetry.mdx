@@ -12,7 +12,7 @@ WAM (WhatsApp Metrics) is the telemetry the official WhatsApp client uploads abo
 | `whatsapp-rust-wam-catalog` | A generated catalog — every event, field id, enum member, global, and constant WA Web declares (436 events, 8,112 fields) — plus a byte-exact buffer codec. |
 | `whatsapp-rust-plugin-wam` | The runtime: observation, sampling, buffering, flush, and upload, packaged as a [native plugin](/advanced/plugins). |
 
-Neither crate is in the default build, and neither is published to crates.io yet — add them as `git` dependencies the same way you would [`passkey`](/concepts/authentication#passkey-linking-shortcake_passkey) or [`voip`](/guides/voip-calls) ahead of a release that carries them.
+The plugin and its catalog are Git-only workspace crates. Pin both the SDK and plugin to the same tag so that the plugin and application share one SDK type identity.
 
 <Note>
 This is the client reporting on itself, not a message-content feature. Read [Privacy and PII](#privacy-and-pii) before enabling it in an application that handles user data you don't control.
@@ -31,8 +31,8 @@ The practical consequence is that a default build — and a build with `plugins`
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", features = ["plugins"] }
-whatsapp-rust-plugin-wam = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c" }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", tag = "v0.8.0", features = ["plugins"] }
+whatsapp-rust-plugin-wam = { git = "https://github.com/oxidezap/whatsapp-rust", tag = "v0.8.0" }
 ```
 
 ```rust

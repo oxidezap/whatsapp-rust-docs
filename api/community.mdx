@@ -4,7 +4,7 @@ description: Create communities, configure subgroups and recover partial remote 
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## create
@@ -14,7 +14,7 @@ Validate the name with `CreateCommunityOptions::new(name)?`. Use a typed `GroupD
 ```rust
 use whatsapp_rust::{Client, CreateCommunityOptions, GroupDescription};
 
-async fn create(client: &Client) -> whatsapp_rust::anyhow::Result<()> {
+async fn create(client: &Client) -> Result<(), Box<dyn std::error::Error>> {
     let options = CreateCommunityOptions::new("Engineering")?
         .with_description(GroupDescription::new("Team discussions")?);
     let result = client.community().create(options).await?;
@@ -33,7 +33,7 @@ For description recovery use `groups().set_description(created_jid, Some(descrip
 use whatsapp_rust::{Client, CommunityError, CreateCommunityOptions,
     GroupDescription, PreviousDescription};
 
-async fn create_or_resume(client: &Client) -> whatsapp_rust::anyhow::Result<()> {
+async fn create_or_resume(client: &Client) -> Result<(), Box<dyn std::error::Error>> {
     let description = GroupDescription::new("Team discussions")?;
     let result = client.community().create(
         CreateCommunityOptions::new("Engineering")?
@@ -85,7 +85,7 @@ Inspect `unlinked_jids` and `failed_groups` for the same partial-result behavior
 For a community parent picture use the [pictures facade](/api/pictures) with an explicit `Community` target. Reactions, comments and encrypted edits address announcement posts through their message references; see [message actions](/api/send) and [the community guide](/guides/communities).
 
 ## Source reference
-[Community inputs, partial errors and output DTOs](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/features/community.rs)
+[Community inputs, partial errors and output DTOs](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/community.rs)
 
 ## Community creation defaults
 

@@ -19,11 +19,11 @@ Video is **codec-neutral**: you hand the library complete H.264 Annex-B access u
 
 ## Enabling the feature
 
-These examples target the same source snapshot as [installation](/installation). Select the matching feature profile and host dependencies. Availability of an API or a passing compilation check does not establish live interoperability for every codec, call direction, group, relay, video or screen-sharing configuration.
+These examples target v0.8.0. Select the matching feature profile and host dependencies. Availability of an API or a passing compilation check does not establish live interoperability for every codec, call direction, group, relay, video or screen-sharing configuration.
 
 ```toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", features = ["voip"] }
+whatsapp-rust = { version = "0.8", features = ["voip"] }
 tokio = { version = "1.53", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -729,7 +729,7 @@ The core `CallEngine` lives in `wacore` and is **sans-IO** — it owns no socket
 | Embedded (esp32) | `wacore` with `voip` (+ `voip-mlow` for the bundled codec), sans-IO only, or `whatsapp-rust` with the same feature split as WebAssembly above |
 
 <Note>
-  Building `whatsapp-rust` itself (not just `wacore`) for `wasm32` also needs `default-features = false`: the crate's defaults (`tokio-native`, `sqlite-storage`, `tokio-transport`, `ureq-client`, `signal`) assume a native multi-threaded runtime, SQLite storage, and a native HTTP client, none of which build on `wasm32-unknown-unknown`. `cargo check -p whatsapp-rust --lib --target wasm32-unknown-unknown --no-default-features --features voip-mlow` is exactly the check this PR added to CI — mirror both flags in your own `Cargo.toml`, e.g. `whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", default-features = false, features = ["voip-mlow"] }`, and supply your own storage/transport/HTTP implementations in their place.
+  Building `whatsapp-rust` itself (not just `wacore`) for `wasm32` also needs `default-features = false`: the crate's defaults (`tokio-native`, `sqlite-storage`, `tokio-transport`, `ureq-client`, `signal`) assume a native multi-threaded runtime, SQLite storage, and a native HTTP client, none of which build on `wasm32-unknown-unknown`. `cargo check -p whatsapp-rust --lib --target wasm32-unknown-unknown --no-default-features --features voip-mlow` is exactly the check this PR added to CI — mirror both flags in your own `Cargo.toml`, e.g. `whatsapp-rust = { version = "0.8", default-features = false, features = ["voip-mlow"] }`, and supply your own storage/transport/HTTP implementations in their place.
 </Note>
 
 ### Pluggable media backend
@@ -801,7 +801,7 @@ impl RelayTransportProvider for MyProvider {
     async fn factory(
         &self,
         relay: &RelayEndpointParams,
-    ) -> whatsapp_rust::anyhow::Result<Arc<dyn RelayTransportFactory>> {
+    ) -> whatsapp_rust::voip_control::RelayResult<Arc<dyn RelayTransportFactory>> {
         // relay.addr is where the relay is; relay.ice_ufrag / relay.ice_pwd are what a synthetic
         // SDP answer names to reach it — the same "synthetic-SDP / wrtc dance" the native
         // transport's own DataChannel setup already does by hand, with `id=0`, `ordered=false`,
@@ -825,12 +825,13 @@ client.set_relay_transport_provider(Arc::new(MyProvider { /* ... */ }));
 
 WhatsApp's voice codec ("MLow") is a heavily modified Opus variant. whatsapp-rust includes a **pure Rust** port — no FFI, no C library. It compiles to WASM and embedded targets alongside the rest of the crate and is pinned by a byte-exact golden roundtrip test. It's one of several codec profiles the engine supports; see [Audio codecs](#audio-codecs) for the full list, native Opus, and the encoded-packet bypass.
 
-The decoder operates at a single fixed point:
+The decoder outputs 16 kHz wideband PCM and uses the packet's declared frame duration.
 
 | Parameter | Value |
 |-----------|-------|
 | Sample rate | 16 kHz wideband |
-| Frame duration | 60 ms (960 samples) |
+| Packet duration | Uses the declared duration, with a 120 ms packet ceiling |
+| Low-rate packets | Supported by the decoder |
 | Off-spec frames | Dropped (fail-loud, no desync) |
 
 <Tip>
@@ -963,3 +964,7 @@ Use the same bounded media backend and generation-fenced cleanup. Synchronous `d
 ## Cancel pending call startup
 
 Call builders expose `local_only_on_cancel()` when a host's signaling authority can expire during setup. Dropping that future closes local resources synchronously and suppresses detached peer-termination signaling. The remote outcome remains unknown if an answer was already in flight. Default cancellation instead schedules best-effort peer cleanup; explicit setup failures retain normal cleanup while the future is alive. This option does not change a returned handle's lifetime policy.
+
+## Request a fresh video keyframe
+
+Call `handle.request_peer_keyframe(urgency)` when your decoder needs a fresh keyframe. In a group call, the built-in engine sends RTCP PLI to eligible participants with incoming video and coalesces repeat requests for each participant. In direct calls, packet recovery can also use retransmission and forward error correction.

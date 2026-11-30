@@ -81,7 +81,7 @@ Drive the returned connection with `client.connect().await?.read_until_disconnec
 - `Shutdown` - added in PR #1258. The client has already been shut down (`shutdown()`, `logout()`, or `signal_shutdown_sync()`); shutdown is final, so build a new client rather than reconnecting this one
 - `Paused` - added in PR #1265. [`pause()`](#pause) is in effect. Unlike `Shutdown` this is not final — [`resume()`](#resume) lifts it and `connect()` works again. `connect()` rechecks the pause at every checkpoint of the connect graph, so an attempt already in flight when `pause()` lands is retracted rather than published.
 - `Timeout { stage, timeout }` - the version fetch or the transport open ran out of time, independently, each under the same 20s budget (`ConnectStage::VersionFetch`/`Transport`). `connect()` itself never reports `ConnectStage::Socket` or `Ready` — those are only produced by `wait_for_socket_ready()`/`wait_for_session_ready()` below.
-- `Version(anyhow::Error)` / `Transport(anyhow::Error)` - app version resolution or transport open failed outright
+- `Version(VersionError)` / `Transport(TransportError)` - app version resolution or transport open failed outright
 - `Handshake(HandshakeError)` - the Noise handshake failed after the transport was up; check `HandshakeError::is_transient()` to decide whether a retry is worthwhile
 
 See [`ConnectError`](/api/errors#connecterror) for the full variant reference.
@@ -420,10 +420,10 @@ Finishes the link: encrypts the rotated ADV secret under the derived key, sends 
 
 ## Connection State
 
-### is_connected
+### is_socket_connected
 
 ```rust
-pub fn is_connected(&self) -> bool
+pub fn is_socket_connected(&self) -> bool
 ```
 
 Returns `true` if the Noise socket is established. This method uses an internal `AtomicBool` flag (with `Acquire` ordering) instead of probing the noise socket mutex, making it lock-free and immune to false negatives under mutex contention.
@@ -1597,7 +1597,7 @@ Cleans app state dirty bits. The `DirtyBit` struct contains a `dirty_type` (e.g.
 pub async fn request_syncd_snapshot_recovery(
     self: &Arc<Self>,
     collection: &str,
-) -> Result<String, anyhow::Error>
+) -> Result<String, PdoError>
 ```
 
 Asks the primary device to resend an app-state collection whose snapshot failed local MAC verification here — the escalation the client also triggers automatically on a `SnapshotMACMismatch`/`SnapshotMACMissing` apply failure. See [Peer snapshot recovery](/concepts/architecture#peer-snapshot-recovery) for the full mechanism, including why this is safe against a collection whose value encryption can't be followed.
@@ -1999,7 +1999,7 @@ pub fn add_stanza_interceptor(
 
 Register an interceptor that sees eligible decoded stanzas before built-in handling, and may take them. This is the seam for acting on a stanza this client does not model — `StanzaRouter::register` panics on a duplicate tag, so even an existing tag can't be handled differently any other way — instead of watching it get nacked.
 
-On [main snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/types/group_notification_durability.rs), an optional `GroupNotificationDurabilityHook` runs before interceptors for `notification type="w:gp2"` with a valid `from` JID. Failed or canceled capture prevents that stanza from reaching an interceptor and withholds its effects and ACK. A successful capture admits interception only while the connection remains active. RawNode diagnostic observers can run before capture. See [group notification capture](/api/groups#durable-notification-capture).
+On [v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/types/group_notification_durability.rs), an optional `GroupNotificationDurabilityHook` runs before interceptors for `notification type="w:gp2"` with a valid `from` JID. Failed or canceled capture prevents that stanza from reaching an interceptor and withholds its effects and ACK. A successful capture admits interception only while the connection remains active. RawNode diagnostic observers can run before capture. See [group notification capture](/api/groups#durable-notification-capture).
 
 <ParamField path="interceptor" type="Arc<dyn StanzaInterceptor>" required>
   The interceptor to register. A plain closure of type `Fn(&OwnedNodeRef) -> Interception` implements `StanzaInterceptor` too, so `client.add_stanza_interceptor(Arc::new(|node: &OwnedNodeRef| { .. }))` works without a named type.
@@ -2199,7 +2199,7 @@ pub async fn reject_call(
     &self,
     call_id: &str,
     call_from: &Jid,
-) -> Result<(), anyhow::Error>
+) -> Result<(), CallError>
 ```
 
 Reject an incoming call. This is fire-and-forget — no server response is expected. Sends a `<call><reject>` stanza to the WhatsApp server.
@@ -2298,7 +2298,7 @@ Sets passive mode. When `false` (active), the server starts sending offline mess
 ### refresh_pre_keys
 
 ```rust
-pub async fn refresh_pre_keys(&self) -> Result<(), anyhow::Error>
+pub async fn refresh_pre_keys(&self) -> Result<(), PreKeyUploadError>
 ```
 
 Force-refreshes the server's one-time pre-key pool with a fresh batch. This is intended for device migration scenarios where you restore a device from an external source (e.g., migrating a Baileys session into an `InMemoryBackend`) and the server may still hold pre-key IDs whose private key material you cannot reconstruct.
@@ -2499,7 +2499,7 @@ if let Some(active_calls) = report.subsystem(voip::collections::ACTIVE_CALLS) {
 ```
 
 <Note>
-  **Breaking change (unreleased):** `MemoryReport` used to carry three individual VoIP-gated fields (`active_calls`, `pending_outgoing_calls`, `pending_call_link_updates`) directly on the struct, each a plain `CollectionStats`. They're now reached through `subsystems` / `subsystem()` above instead, so a build with no optional subsystem attached pays no `cfg`'d field for one it doesn't use. Migration is not a direct field swap — `subsystem()` returns `Option<CollectionStats>`, `None` when the build has no `voip` subsystem attached:
+  **Change in 0.8.0:** `MemoryReport` used to carry three individual VoIP-gated fields (`active_calls`, `pending_outgoing_calls`, `pending_call_link_updates`) directly on the struct, each a plain `CollectionStats`. They're now reached through `subsystems` / `subsystem()` above instead, so a build with no optional subsystem attached pays no `cfg`'d field for one it doesn't use. Migration is not a direct field swap — `subsystem()` returns `Option<CollectionStats>`, `None` when the build has no `voip` subsystem attached:
 
   ```rust
   // Before: report.active_calls (CollectionStats, always present when compiled)

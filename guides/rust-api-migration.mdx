@@ -1,36 +1,46 @@
 ---
 title: Migrating a Rust integration
-description: Adapt a Rust integration to merged contracts and distinguish experimental changes
+description: Upgrade a Rust integration from whatsapp-rust v0.7.0 to v0.8.0
 ---
 
-<Warning>
-Merged contracts below were audited at [main snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c). That snapshot is not a published release or an approved release candidate. Installation and reference examples use [the same dependency pin](/installation). Unmerged proposals are excluded from the contracts below. Compile your integration against the exact revision you select; this source audit does not qualify a release candidate.
-</Warning>
+Upgrade from [v0.7.0](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.7.0) to [v0.8.0](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.8.0). Compile your integration with the target and feature set you ship, then exercise persistence, reconnect and shutdown on a copy of your store.
 
-## Select the source and profile
-
-For the contracts on this page, use the audited revision explicitly:
+## Select the release and profile
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c" }
+whatsapp-rust = "0.8"
 ```
 
-Pin the same revision for the SDK and any explicitly declared sibling crates. Check your application's actual features and target, including custom storage, HTTP, transport and runtime implementations. A default native build does not validate a browser or VoIP profile.
+| Area | Change in v0.8.0 |
+| --- | --- |
+| Compiler | Rust 1.95 or newer. |
+| Passkey | Enable `passkey` for passkey linking. |
+| SQLite | Defaults keep bundled SQLite. Select `sqlite-storage-bundled` when composing features, or use system SQLite 3.54.0 or newer with `sqlite-storage`. |
+| SIMD | Remove the old `simd` feature from your dependency and any forwarded features. |
+| VoIP | Use `voip` for the native profile. For narrow codec profiles, add `voip-relay-native` or supply a relay provider. Use `voip-control` with an external media backend. |
+| Errors | Use SDK-specific errors for adapters and inspect their source chains. Add `anyhow` directly if your app uses it. |
+| Time | Use `Timestamp` and read the unit explicitly with `as_secs()` or `as_millis()`. |
+| Protobuf | Move imports from the removed Buffa aliases to `waproto::protobuf` or `whatsapp_rust::protobuf`. |
+| Chat archive | The optional chat store now lives in [Oxidezap's client repository](https://github.com/oxidezap/client/tree/429db1a2ee734f929f5e88e195c38aa9b1669399/crates/chat-store). The SDK retains device persistence. |
 
-The merged compatibility registry remains in `preparing` phase with no baseline and MSRV 1.95. It does not establish a general 1.x stability promise or approve every available feature combination for production. Keep optional test and benchmark features out of the production compatibility assumptions.
+See the [feature matrix](/installation#feature-flags) and [support qualification](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/agent_docs/support.md).
 
-| Area | Migration boundary |
-|---|---|
-| Rust construction | Use defaults, constructors and setters; handle extensible enum variants. |
-| Host extensions | Keep the documented runtime, transport, HTTP, storage, plugin and interceptor contracts. |
-| Incoming messages | Distinguish pending-message persistence, resident recovery, history-byte capture and group notification capture. |
-| Persistent data | Validate the starting database version and target revision independently of Rust compilation. |
-| Calls | API availability and feature compilation do not certify a live call profile. |
+## Migrate calls and message IDs
+
+- Use `send(SendRequest)` when setting custom options. Edits take `EditRequest` with a reference to the original message. Persist the content ID separately from any edit, pin or revoke stanza ID.
+- Build chat read, clear and delete ranges from `MessageRef` values. Use `MessageRef::to_raw_key()` at protobuf boundaries.
+- Replace `wait_for_connected` with `wait_for_session_ready` for authentication and critical sync. Use `wait_for_socket_ready` to wait for transport only.
+- Replace `EventDelivery::Concurrent` with `ConcurrentUnbounded` if you rely on the old callback policy. By default, the SDK has 16 concurrent callbacks and 256 waiting events, and it drops new events when the mailbox fills.
+- Acquire call events once with `take_events()`. Use `terminate()` for a signaled call end and `hangup_local()` for local teardown.
+- Use `pictures().lookup(ProfilePictureRequest::new(target, size))` for picture reads and explicit removal methods for deletion. Use `groups().list_participating()`, `fetch_metadata()` or `routing_info()` according to the required projection.
+- Replace raw MEX query or mutation calls with `mex().execute(operation.request(variables))`. Inspect `PushNameOutcome` after changing the push name.
+
+See [current API contracts](/guides/current-api) and the [release migration examples](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.8.0#upgrading-from-v070).
 
 ## Construct extensible types
 
-Start protobuf messages with `Default` and assign the fields you need. When modifying an existing value, clone it and change the intended fields so the remaining modeled data survives. This construction works at the installation pin. Public generated messages, views, enums and oneofs are now non-exhaustive. External struct literals, including literals with `..Default::default()`, no longer compile. Owned messages also expose generated `with_*` setters. See [protobuf construction](/api/waproto#source-evolution).
+Start protobuf messages with `Default` and assign the fields you need. When modifying an existing value, clone it and change the intended fields so the remaining modeled data survives. This construction works at v0.8.0. Public generated messages, views, enums and oneofs are now non-exhaustive. External struct literals, including literals with `..Default::default()`, no longer compile. Owned messages also expose generated `with_*` setters. See [protobuf construction](/api/waproto#source-evolution).
 
 ```rust
 use whatsapp_rust::waproto::whatsapp as wa;
@@ -44,7 +54,7 @@ changed.conversation = Some("updated text".to_owned());
 
 Use `..` in non-exhaustive struct patterns and a fallback arm for non-exhaustive enums. Merged extensible classifications include JID `Server`, media `HostType`, `DisconnectReason`, MEX capping classifications, and app-state `Collection`, `Scope` and `IndexPart`. Construct host-defined app-state schemas with `Schema::new`. `TransportEvent` remains closed.
 
-Rust exhaustiveness does not define protocol parsing. Unknown JID namespaces still fail parsing. `HostType::Other` preserves its wire spelling. The audited main generator disables unknown protobuf field preservation. Do not treat decoding and re-encoding, or a JSON round trip, as lossless storage of an unrecognized payload. Unknown app-state operations remain rejected before state mutation.
+Rust exhaustiveness does not define protocol parsing. Unknown JID namespaces still fail parsing. `HostType::Other` preserves its wire spelling. The v0.8.0 generator disables unknown protobuf field preservation. Do not treat decoding and re-encoding, or a JSON round trip, as lossless storage of an unrecognized payload. Unknown app-state operations remain rejected before state mutation.
 
 Rust names, protobuf tags and serialized names are separate compatibility concerns. Do not manually edit generated Rust to accommodate an upstream schema change.
 
@@ -70,7 +80,7 @@ Recovery belongs to the operation. Session-derived downloads have bounded recove
 
 ## Inspect parsing causes
 
-The required IQ node helpers expose `wacore::iq::node::IqParseError`, distinguishing `MissingChild { tag }` and `MissingAttribute { name }`. Recover the type through the existing error chain or `anyhow::Error::downcast_ref`; match with a fallback. The error contains the expected field name, not raw response data.
+The required IQ node helpers expose `wacore::iq::node::IqParseError`, distinguishing `MissingChild { tag }` and `MissingAttribute { name }`. Recover the type through the existing error chain or downcast the original source; match with a fallback. The error contains the expected field name, not raw response data.
 
 This type does not classify every parser failure. A malformed IQ response is distinct from a server rejection, HTTP status, timeout, transport loss or storage failure. `IqSpec` keeps its existing signature.
 
@@ -114,21 +124,21 @@ Token updates atomically preserve the other writer's fields in device scope. Sen
 
 A patch commit stores its version/hash and all removed/added MACs together, with removals before additions. Error or cancellation must expose the complete old or complete new patch. A transaction, CAS retry or shared backend-wide lock can provide this boundary; a callback batch or later flush alone cannot.
 
-An error can follow a complete commit. SQLite's `CommitBarrierError` must remain observable, and the processor publishes mutations only after `Ok`. Atomicity does not recover delivery after this post-commit failure or guarantee that restart can replay the committed cursor. These requirements apply to the audited main snapshot, the [custom-backend requirements](/guides/custom-backends).
+An error can follow a complete commit. SQLite's `CommitBarrierError` must remain observable, and the processor publishes mutations only after `Ok`. Atomicity does not recover delivery after this post-commit failure or guarantee that restart can replay the committed cursor. These requirements apply to v0.8.0, the [custom-backend requirements](/guides/custom-backends).
 
 ## Preserve optional label action times
 
 <Note>
-[Core #1691](https://github.com/oxidezap/whatsapp-rust/pull/1691) is merged in the audited main snapshot. Installation and examples use the audited revision.
+[Core #1691](https://github.com/oxidezap/whatsapp-rust/pull/1691) is merged in v0.8.0. Installation and examples use v0.8.0.
 </Note>
 
-Read `action_timestamp: Option<DateTime<Utc>>` on `LabelEditUpdate`, `LabelAssociationUpdate`, `MessageLabelAssociationUpdate` and `LabelSublistUpdate` when you need to preserve whether an action time was carried. An absent or unrepresentable value becomes `None`; explicit zero becomes `Some` of the Unix epoch. The three legacy label events retain their `timestamp` fallbacks: epoch for absence and local dispatch time for an out-of-range value. `LabelSublistUpdate` has no fallback timestamp field; preserve its optional action time and `from_full_sync` directly.
+Read `action_timestamp: Option<Timestamp>` on `LabelEditUpdate`, `LabelAssociationUpdate`, `MessageLabelAssociationUpdate` and `LabelSublistUpdate` when you need to preserve whether an action time was carried. An absent or unrepresentable value becomes `None`; explicit zero becomes `Some` of the Unix epoch. The three legacy label events retain their `timestamp` fallbacks: epoch for absence and local dispatch time for an out-of-range value. `LabelSublistUpdate` has no fallback timestamp field; preserve its optional action time and `from_full_sync` directly.
 
 This is the carried action time, not a server receipt time or replay/live classification. Keep `from_full_sync` independent. Existing builders can omit the new optional field. Serialized payloads add `action_timestamp` as a timestamp or null; these event types implement serialization, not deserialization. See [label events](/concepts/events#labeleditupdate).
 
 ## Check replay and recovery limits
 
-The audited main includes generated protobuf source evolution and retained inbound plaintext. These contracts do not promise lossless protobuf editing or exactly-once delivery. Session batching optimizations do not change the public hook, retry or storage contract. Register [group capture](/api/groups#durable-notification-capture) independently if you need a durable notification outbox. [App-state recovery](/concepts/architecture#peer-snapshot-recovery) accepts bounded zlib or gzip when `is_compressed` is true, raw protobuf when it is false, and rejects stale connection responses while ordinary snapshot MAC validation remains enabled. [Contact lookups](/api/contacts#learning-lid-and-phone-aliases) learn validated PN/LID pairs without rewriting stored cryptographic creators. Consume [label sublist updates](/concepts/events#labelsublistupdate) separately from label assignments.
+v0.8.0 includes generated protobuf source evolution and retained inbound plaintext. These contracts do not promise lossless protobuf editing or exactly-once delivery. Session batching optimizations do not change the public hook, retry or storage contract. Register [group capture](/api/groups#durable-notification-capture) independently if you need a durable notification outbox. [App-state recovery](/concepts/architecture#peer-snapshot-recovery) accepts bounded zlib or gzip when `is_compressed` is true, raw protobuf when it is false, and rejects stale connection responses while ordinary snapshot MAC validation remains enabled. [Contact lookups](/api/contacts#learning-lid-and-phone-aliases) learn validated PN/LID pairs without rewriting stored cryptographic creators. Consume [label sublist updates](/concepts/events#labelsublistupdate) separately from label assignments.
 
 A failed pending-buffer write now retains encoded plaintext in the same Client across cancellation and reconnect. Redelivery retries persistence without decrypting the Signal ciphertext again. Process termination still loses a resident-only copy. Adopt the bounded reads and conditional mutations required by [custom backends](/guides/custom-backends#bounded-pending-message-storage), and retain consumer deduplication. A stored row only helps while retained and reached by the replay path; withholding an ACK does not guarantee redelivery. See [inbound durability](/advanced/inbound-durability#retained-plaintext-on-current-main).
 

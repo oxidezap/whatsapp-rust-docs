@@ -24,7 +24,7 @@ use whatsapp_rust::wacore::{net::StreamingRequestPermit, runtime::BoxFuture};
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait HttpClient: MaybeSendSync {
     /// Executes a given HTTP request and returns the response
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse>;
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, HttpError>;
 
     /// Whether this client supports synchronous streaming downloads.
     /// Defaults to `false`. Override to return `true` if you implement
@@ -101,7 +101,7 @@ fn supports_streaming(&self) -> bool { false }
 Executes an HTTP request and buffers the entire response body.
 
 ```rust
-async fn execute(&self, request: HttpRequest) -> Result<HttpResponse>;
+async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, HttpError>;
 ```
 
 **Parameters:**
@@ -109,7 +109,7 @@ async fn execute(&self, request: HttpRequest) -> Result<HttpResponse>;
 
 **Returns:**
 - `HttpResponse` for any completed exchange — a non-2xx `status_code` is still `Ok`; read it to classify the response
-- `anyhow::Error` when the request never completed (a transport-level failure), or when a 2xx body exceeds your configured cap
+- `HttpError` when the request never completed (a transport-level failure), or when a 2xx body exceeds your configured cap
 
 **Example:**
 ```rust
@@ -136,7 +136,7 @@ fn execute_streaming(&self, request: HttpRequest) -> Result<StreamingHttpRespons
 
 **Returns:**
 - `StreamingHttpResponse` for any completed exchange — a non-2xx `status_code` is still `Ok`
-- `anyhow::Error` on a transport-level failure, or if streaming is not supported. A body past your cap is not one of these cases — the reader reaches EOF early instead; see the [contract note](#httpclient-trait) above
+- `HttpError` on a transport-level failure, or if streaming is not supported. A body past your cap is not one of these cases — the reader reaches EOF early instead; see the [contract note](#httpclient-trait) above
 
 **Example:**
 ```rust
@@ -265,7 +265,7 @@ loop {
 
 ## UreqHttpClient
 
-The default HTTP client implementation using the `ureq` crate (v3.4) for synchronous HTTP requests.
+The default HTTP client implementation using the `ureq` 3 crate for synchronous HTTP requests.
 
 ### Features
 
@@ -422,7 +422,7 @@ let file_data = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
     let response = client.execute_streaming(request)?;
     
     if response.status_code != 200 {
-        return Err(anyhow::anyhow!("HTTP {}", response.status_code));
+        return Err(std::io::Error::other(format!("HTTP {}", response.status_code)).into());
     }
     
     let mut buffer = vec![0u8; 65536];
@@ -445,152 +445,7 @@ println!("Downloaded {} bytes", file_data.len());
 
 ### Internal Implementation
 
-The `UreqHttpClient` wraps a shared `ureq::Agent` for connection pooling. All requests go through the agent rather than standalone `ureq::get()`/`ureq::post()` functions:
-
-```rust
-#[derive(Debug, Clone)]
-pub struct UreqHttpClient {
-    agent: ureq::Agent,
-    /// Cap for `execute` and the reader `execute_streaming` returns.
-    /// Defaults to WhatsApp's 2 GiB max file size; override with `with_max_body_bytes`.
-    max_body_bytes: u64,
-}
-
-impl UreqHttpClient {
-    pub fn new() -> Self {
-        Self {
-            agent: ureq::Agent::new_with_defaults(),
-            max_body_bytes: DEFAULT_MAX_BODY_BYTES, // 2 GiB
-        }
-    }
-}
-```
-
-When the `danger-skip-tls-verify` feature is enabled, the agent is built with TLS verification disabled:
-
-```rust
-use ureq::config::Config;
-use ureq::tls::TlsConfig;
-
-let agent: ureq::Agent = Config::builder()
-    .tls_config(TlsConfig::builder().disable_verification(true).build())
-    .build()
-    .into();
-```
-
-`UreqHttpClient::new()` (the default agent) tracks whether it has ever dispatched a request it could actually send. Before that, `resource_report()` reports `pool_connections: Some(0)`, `pool_buffer_bytes: Some(0)`, `inflight_bytes: None` — ureq allocates its buffers per connection, not per agent, so a client that has never connected really does hold an empty pool. Once a request has gone out, it reports the cap instead: up to 3 idle connections, each with a 16 KiB input and 16 KiB output buffer, so `pool_connections: Some(3)`, `pool_buffer_bytes: Some(96 * 1024)`. That cap is an upper bound estimate, not a live measurement, and it stays set even if every subsequent request fails — a failed or redirected request still opens (or reuses) a connection, so the pool is no longer provably empty. "Dispatched" is decided *before* the request goes on the wire — a request ureq itself refuses to build (an unsupported method, a malformed URI, or a header it rejects) never flips the flag, and neither does a request that reaches the wire but carries `Connection: close` (see [above](#the-version-fetch-does-not-pool-a-connection)): ureq closes that connection at cleanup instead of pooling it, so nothing is retained for the flag to describe. `UreqHttpClient::with_agent(...)` (a caller-supplied agent) reports `None` throughout — its buffer and pool configuration is opaque, and since every clone of that agent shares one pool it may already have connected before reaching this client, so an empty pool isn't a safe guess either.
-
-Cloning a client shares the underlying `ureq::Agent` and therefore its pool: a request made through one clone is reflected in every other clone's `resource_report()`, including clones held by other sessions when you've [shared one client across many sessions](#sharing-one-client-across-many-sessions). `pool_connections` and `pool_buffer_bytes` describe that one shared pool, not a per-session allocation. If you sum `Client::resource_report().await.http` across sessions that share a client, sum it once for the shared agent instead of once per session — otherwise you count the same pool N times over.
-
-ureq 3.4 treats any 4xx/5xx as `ureq::Error::StatusCode` by default — the opposite of the `HttpClient` contract above. `UreqHttpClient` sends every request through `status_as_response`, which disables `http_status_as_error` **per request** instead of once on the shared agent. That placement matters: a caller-supplied agent from [`with_agent`](#with_agent) carries ureq's own defaults, not `UreqHttpClient`'s, so only a per-request override reaches it too:
-
-```rust
-fn status_as_response<Any>(req: ureq::RequestBuilder<Any>) -> ureq::RequestBuilder<Any> {
-    req.config().http_status_as_error(false).build()
-}
-```
-
-The `execute` method clones the agent and wraps the call in `spawn_blocking`:
-
-```rust
-#[async_trait]
-impl HttpClient for UreqHttpClient {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        let agent = self.agent.clone();
-        let max_body_bytes = self.max_body_bytes;
-        // ureq is blocking, so wrap in spawn_blocking
-        tokio::task::spawn_blocking(move || {
-            let response = match request.method.as_str() {
-                "GET" => {
-                    let mut req = status_as_response(agent.get(&request.url));
-                    for (key, value) in &request.headers {
-                        req = req.header(key, value);
-                    }
-                    req.call()?
-                }
-                "POST" => {
-                    let mut req = status_as_response(agent.post(&request.url));
-                    for (key, value) in &request.headers {
-                        req = req.header(key, value);
-                    }
-                    if let Some(body) = request.body {
-                        req.send(&body[..])?
-                    } else {
-                        req.send(&[])?
-                    }
-                }
-                method => {
-                    return Err(anyhow::anyhow!("Unsupported HTTP method: {}", method));
-                }
-            };
-
-            let status_code = response.status().as_u16();
-            let body = read_body(response, max_body_bytes)?;
-
-            Ok(HttpResponse::new(status_code, body))
-        })
-        .await?
-    }
-}
-```
-
-`read_body` is where the non-2xx contract meets your `max_body_bytes` cap, and it treats the two cases differently. A 2xx body *is* the payload, so an over-cap read stays an `Err` — you must never mistake a truncated media file for a complete one. A non-2xx body is diagnostic text (an error page), so `read_body` truncates it instead of erroring. That truncation cap is 64 KiB on top of `max_body_bytes`, not instead of it: losing the tail of an error page costs nothing, but losing the status code costs the media-conn refresh:
-
-```rust
-const ERROR_BODY_CAP: u64 = 64 * 1024;
-
-fn read_body(response: ureq::http::Response<ureq::Body>, max_body_bytes: u64) -> Result<Vec<u8>> {
-    if response.status().is_success() {
-        return Ok(response
-            .into_body()
-            .into_with_config()
-            .limit(max_body_bytes)
-            .read_to_vec()?);
-    }
-
-    let mut body = Vec::new();
-    let mut reader = std::io::Read::take(
-        response.into_body().into_reader(),
-        max_body_bytes.min(ERROR_BODY_CAP),
-    );
-    // A read that fails partway still leaves the status worth returning.
-    let _ = std::io::Read::read_to_end(&mut reader, &mut body);
-    Ok(body)
-}
-```
-
-The `execute_streaming` method is synchronous (no `spawn_blocking`) because it's called from within a blocking context. It also uses the shared agent and `status_as_response`:
-
-```rust
-fn execute_streaming(&self, request: HttpRequest) -> Result<StreamingHttpResponse> {
-    let response = match request.method.as_str() {
-        "GET" => {
-            let mut req = status_as_response(self.agent.get(&request.url));
-            for (key, value) in &request.headers {
-                req = req.header(key, value);
-            }
-            req.call()?
-        }
-        method => {
-            return Err(anyhow::anyhow!(
-                "Streaming only supports GET, got: {}",
-                method
-            ));
-        }
-    };
-
-    let status_code = response.status().as_u16();
-    let reader = std::io::Read::take(response.into_body().into_reader(), self.max_body_bytes);
-
-    Ok(StreamingHttpResponse::new(status_code, Box::new(reader)))
-}
-```
-
-Notice `execute_streaming` doesn't error when a body exceeds `max_body_bytes`, unlike `read_body` above. `std::io::Read::take` reaches EOF at the cap instead of raising an error, so `execute_streaming` itself always returns `Ok` once the response headers arrive.
-
-That silent truncation is safe inside `Client::download` and `download_to_writer`: they decrypt the result and verify a MAC or SHA over it, so a body truncated at the cap fails that check instead of passing as a complete file. It is **not** safe if you call `execute_streaming` directly, the way the [Streaming Download](#streaming-download) example above does — that example has no integrity check of its own, so a truncated body would come back as an ordinary success. If you call `execute_streaming` directly, check the response against an expected length (a `Content-Length` header, for example) or your own integrity check before you trust it.
-
-`execute_upload` follows the buffered shape, not the streaming one: it applies `status_as_response` to the request builder, then reads the response through `read_body`. This is what makes [upload's auth-error retry](/api/upload#automatic-retry-on-auth-errors) reachable at all. Before this fix, a rejected upload's status was swallowed into an opaque transport error, so the media-conn refresh it should have triggered never ran.
+The bundled ureq adapter keeps an agent for connection reuse. Its streaming methods run in a blocking context. Inspect the [v0.8.0 implementation](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/http_clients/ureq-client/src/lib.rs) for request conversion, body limits and the distinction between timeouts and status responses.
 
 ## Implementing custom HTTP clients
 
@@ -599,9 +454,8 @@ You can implement custom HTTP clients for different runtimes or requirements.
 ### Example: Reqwest client (async)
 
 ```rust
-use anyhow::Result;
 use async_trait::async_trait;
-use whatsapp_rust::wacore::net::{HttpClient, HttpRequest, HttpResponse};
+use whatsapp_rust::wacore::net::{HttpClient, HttpError, HttpRequest, HttpResponse};
 
 #[derive(Clone)]
 pub struct ReqwestHttpClient {
@@ -620,11 +474,13 @@ impl ReqwestHttpClient {
 
 #[async_trait]
 impl HttpClient for ReqwestHttpClient {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
         let mut req = match request.method.as_str() {
             "GET" => self.client.get(&request.url),
             "POST" => self.client.post(&request.url),
-            method => return Err(anyhow::anyhow!("Unsupported method: {}", method)),
+            method => return Err(HttpError::adapter(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput, format!("Unsupported method: {method}"),
+            ))),
         };
         
         // Add headers
@@ -637,9 +493,11 @@ impl HttpClient for ReqwestHttpClient {
             req = req.body(body);
         }
         
-        let response = req.send().await?;
+        let response = req.send().await.map_err(|error| {
+            if error.is_timeout() { HttpError::timeout(error) } else { HttpError::adapter(error) }
+        })?;
         let status_code = response.status().as_u16();
-        let body = response.bytes().await?.to_vec();
+        let body = response.bytes().await.map_err(HttpError::adapter)?.to_vec();
         
         Ok(HttpResponse::new(status_code, body))
     }
@@ -656,6 +514,7 @@ Notice what this example doesn't do: it never calls `.error_for_status()`. `reqw
 ```rust
 use async_trait::async_trait;
 use std::collections::HashMap;
+use whatsapp_rust::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
 
 pub struct MockHttpClient {
     responses: HashMap<String, HttpResponse>,
@@ -676,11 +535,11 @@ impl MockHttpClient {
 
 #[async_trait]
 impl HttpClient for MockHttpClient {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
         self.responses
             .get(&request.url)
             .cloned()
-            .ok_or_else(|| anyhow::anyhow!("No mock response for {}", request.url))
+            .ok_or_else(|| HttpError::adapter(std::io::Error::other("No mock response")))
     }
 }
 
@@ -818,3 +677,7 @@ Downloads await admission before occupying a blocking worker and retain the perm
 `UreqHttpClient::new()` allows 10 seconds for connection establishment and address fallback. This does not impose a whole-transfer media deadline. `with_agent` preserves the supplied agent's connection policy.
 
 Injected HTTP clients must not follow redirects. `HttpRequest` has no per-request redirect setting; enforce this policy in the adapter. Return the original 3xx status instead of following it. Keep certificate verification enabled in your adapter; adding a media authority does not configure TLS trust.
+
+## Async streaming downloads
+
+An adapter can implement `supports_async_streaming` and `execute_async_streaming` to supply a pull-based `AsyncStreamingHttpResponse`. Dropping the body should release the response. The SDK can use this path for encrypted downloads into memory, including downloads with byte limits. The writer API uses the synchronous streaming or buffered path. See [download byte limits](/api/download#download-byte-limits).

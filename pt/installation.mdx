@@ -20,21 +20,15 @@ Antes de instalar whatsapp-rust, certifique-se de ter:
 
 ## Adicione ao seu projeto
 
-`whatsapp-rust` reexporta a pilha inteira (`wacore`, `wacore_binary`, `waproto` e todas as implementações incluídas), então **uma linha de dependência basta** para a maioria dos projetos:
+Use a versão [v0.8.0 publicada](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.8.0):
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c" }
-# Só é preciso declarar um crate irmão para features específicas dele:
-# whatsapp-rust-sqlite-storage is re-exported by whatsapp-rust; add a direct Git dependency only if needed.
-# whatsapp-rust-tokio-transport is re-exported by whatsapp-rust; add a direct Git dependency only if needed.
-# whatsapp-rust-ureq-http-client is re-exported by whatsapp-rust; add a direct Git dependency only if needed.
-# wacore is re-exported by whatsapp-rust; add a direct Git dependency only if needed.
-# waproto is re-exported by whatsapp-rust; add a direct Git dependency only if needed.
-tokio = { version = "1.53", features = ["macros", "rt-multi-thread"] }
+whatsapp-rust = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-Todo caminho de sub-crate é alcançável pelo crate principal — `whatsapp_rust::waproto::whatsapp` (apelidado como `wa` no `prelude`), `whatsapp_rust::wacore`, `whatsapp_rust::wacore_binary`, `whatsapp_rust::store::SqliteStore`, `whatsapp_rust::http::UreqHttpClient` e `whatsapp_rust::transport::TokioWebSocketTransportFactory`. O mesmo vale para os crates de terceiros cujos tipos aparecem na API pública (`anyhow`, `async_trait`, `bytes`, `chrono`, `futures`, `serde`, `serde_json`, `async_channel`, `buffa`): você nunca precisa adicioná-los nem fixar suas versões.
+O crate principal reexporta o núcleo, os tipos protobuf e os adapters habilitados. Use `whatsapp_rust::prelude::*` nos exemplos de bot. Importe os tipos protobuf de `whatsapp_rust::protobuf` e use `whatsapp_rust::Timestamp` para os horários da API. Ao atualizar da v0.7.0, consulte o [guia de migração](/guides/rust-api-migration).
 
 ## Feature flags
 
@@ -62,9 +56,9 @@ whatsapp-rust suporta diversas features opcionais:
 | `voip-encoded` | `voip-runtime` com áudio codificado fornecido pela aplicação, sem codec embutido nem transporte por relay. Adicione `voip-relay-native` ou forneça seu próprio `RelayTransportProvider` | ❌ Não |
 | `voip-mlow` | `voip-runtime` mais o codec MLOW puro-Rust embutido, sem transporte por relay; compila em `wasm32` | ❌ Não |
 | `voip-libopus` | `voip-encoded` mais o adaptador libopus via FFI, sem transporte por relay | ❌ Não |
+| `passkey` | Habilita pareamento com passkey e o autenticador fornecido pela aplicação | ❌ Não |
 | `legacy-session-interop` | Interop tipada com o modelo decodificado do `SessionRecord` v1 legado do libsignal, para migrar estado de autenticação produzido externamente | ❌ Não |
 | `danger-skip-tls-verify` | Pula a verificação TLS (inseguro) | ❌ Não |
-| `danger-skip-cert-chain-verify` | Pula a checagem da cadeia de certificados no handshake Noise (inseguro) | ❌ Não |
 | `debug-snapshots` | Snapshots de protocolo para debug | ❌ Não |
 
 <Tip>
@@ -81,7 +75,7 @@ Para usar whatsapp-rust em um ambiente de navegador WASM, habilite a feature `js
 
 ```toml Cargo.toml
 [dependencies]
-wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", default-features = false, features = ["js"] }
+wacore = { version = "0.8", default-features = false, features = ["js"] }
 ```
 
 O crate `waproto` tem suas próprias feature flags:
@@ -92,11 +86,11 @@ O crate `waproto` tem suas próprias feature flags:
 | `serde-snake-case` | Aceita nomes de variantes de enum em snake_case durante a desserialização (implica `serde-deserialize`) | ❌ Não |
 | `serde-enum-repr` | Enums são (de)serializados pela representação numérica em vez do nome da variante — o que a ponte JS/WASM e o serializador camelCase esperam | ❌ Não |
 
-O `build.rs` sempre executa e gera `whatsapp.rs` no `OUT_DIR` — nenhuma feature flag é necessária para builds normais. Todos os tipos protobuf derivam `Serialize` por padrão. Habilite `serde-deserialize` quando precisar analisar tipos protobuf a partir de JSON (por exemplo, em uma ponte WASM). Habilite `serde-snake-case` quando sua fonte JSON usa snake_case para variantes de enum (buffa gera SCREAMING_SNAKE_CASE por padrão).
+O `build.rs` sempre executa e gera `whatsapp.rs` no `OUT_DIR` — nenhuma feature flag é necessária para builds normais. Todos os tipos protobuf derivam `Serialize` por padrão. Habilite `serde-deserialize` quando precisar analisar tipos protobuf a partir de JSON (por exemplo, em uma ponte WASM). Habilite `serde-snake-case` quando sua fonte JSON usa snake_case para variantes de enum (os enums Rust gerados usam SCREAMING_SNAKE_CASE).
 
 ```toml Cargo.toml
 [dependencies]
-waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", features = ["serde-snake-case"] }
+waproto = { version = "0.8", features = ["serde-snake-case"] }
 ```
 
 O crate `whatsapp-rust-sqlite-storage` tem suas próprias feature flags:
@@ -113,7 +107,7 @@ Para manter o `SqliteStore` e vincular ao seu próprio SQLite, desabilite as fea
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", default-features = false, features = [
+whatsapp-rust = { version = "0.8", default-features = false, features = [
     "sqlite-storage",
     "tokio-transport",
     "tokio-runtime",
@@ -129,11 +123,11 @@ Se você depende de `whatsapp-rust-sqlite-storage` diretamente, a mesma regra se
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", default-features = false }
+whatsapp-rust-sqlite-storage = { version = "0.8", default-features = false }
 ```
 
 <Note>
-  O whatsapp-rust já distribuiu um histórico de conversas/mensagens opcional, o `whatsapp-rust-chat-store`. Nós o extraímos para seu próprio repositório, já que materializar um fluxo de eventos em conversas, prévias e contadores de não lidas é uma decisão de aplicação, não de protocolo. Ele não é mais distribuído a partir de `whatsapp-rust` — o link será adicionado aqui assim que o repositório substituto for publicado.
+  O whatsapp-rust já distribuiu um histórico de conversas/mensagens opcional, o `whatsapp-rust-chat-store`. Nós o extraímos para seu próprio repositório, já que materializar um fluxo de eventos em conversas, prévias e contadores de não lidas é uma decisão de aplicação, não de protocolo. Ele não é mais distribuído a partir de `whatsapp-rust` — consulte o [chat store em oxidezap/client](https://github.com/oxidezap/client/tree/429db1a2ee734f929f5e88e195c38aa9b1669399/crates/chat-store).
 </Note>
 
 <Note>
@@ -144,19 +138,11 @@ whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rus
 
 whatsapp-rust usa a **edição Rust 2024** e declara um MSRV de **1.95**, ambos suportados pelo Rust stable, e o conjunto de features padrão não tem nenhuma dependência exclusiva do nightly — `cargo build`/`cargo add whatsapp-rust` funciona com **Rust stable** de fábrica, sem precisar desabilitar nenhuma feature.
 
-<Note>
-  O `rust-toolchain.toml` do próprio projeto ainda fixa um compilador nightly (`nightly-2026-06-16`), mas apenas para flags de build internas focadas em tamanho de binário — `-Zshare-generics` e linking lld/ICF, definidas para todo o workspace em `.cargo/config.toml`, mais `-Zbuild-std` somente para o build da imagem Docker (veja a seção de implantação com Docker abaixo) — não para nenhuma feature de linguagem que os crates publicados precisem. Essa fixação rege a compilação do workspace whatsapp-rust em si; ela não afeta seu projeto quando você depende de whatsapp-rust via crates.io ou git.
-</Note>
+O SDK requer Rust 1.95. O repositório usa Rust 1.100.0 nos builds e na CI.
 
 ## Suporte a alvos de 32 bits
 
-whatsapp-rust usa [`portable-atomic`](https://crates.io/crates/portable-atomic) em vez de `std::sync::atomic` para operações atômicas de 64 bits. Isso significa que a biblioteca funciona em **alvos de 32 bits** (ARM32, MIPS, RISC-V 32, etc.) onde `AtomicU64` não está disponível nativamente — `portable-atomic` fornece um fallback em software automaticamente.
-
-Nenhuma configuração extra é necessária. A dependência `portable-atomic` é incluída com a feature `fallback` habilitada por padrão em todos os crates (`whatsapp-rust`, `wacore` e `whatsapp-rust-sqlite-storage`).
-
-<Tip>
-  Se você está compilando para um alvo embarcado de 32 bits ou fazendo compilação cruzada para `armv7-unknown-linux-gnueabihf`, whatsapp-rust irá compilar e rodar corretamente sem ajustes.
-</Tip>
+O núcleo portátil usa `portable-atomic` para operações de 64 bits quando o alvo precisa de um fallback. O suporte depende dos adapters de runtime, TLS, mídia e armazenamento. Veja os [perfis verificados da v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/agent_docs/support.md).
 
 ## Exemplo com features personalizadas
 
@@ -164,7 +150,7 @@ Se você quiser usar apenas features específicas:
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", default-features = false, features = ["sqlite-storage", "tokio-transport"] }
+whatsapp-rust = { version = "0.8", default-features = false, features = ["sqlite-storage", "tokio-transport"] }
 ```
 
 ## Verifique a instalação
@@ -201,7 +187,7 @@ O processo de build:
 
 1. Usa `rust:alpine` com [cargo-chef](https://github.com/LukeMathWalker/cargo-chef) (fixado em uma versão específica com `--locked`) para cache eficiente e reproduzível de dependências
 2. Detecta a triple de alvo do host em tempo de build — `docker buildx build --platform linux/arm64` produz binários nativos sem alterações no Dockerfile
-3. Habilita `-Zshare-generics=y` (−5,6% no `.text`) e recompila `std` com o perfil de release (`-Zbuild-std`, −~300 KiB adicionais) para participar do LTO gordo — juntas, essas duas flags reduzem o `.text` em cerca de 8%; a série completa de otimizações (#842–#845) alcançou 15% no total
+3. Usa a biblioteca padrão musl do Rust stable e o perfil de release do workspace.
 4. Faz cache da compilação de dependências via `cargo chef cook --target` em uma camada separada para rebuilds rápidos
 5. Produz uma imagem final a partir de `scratch` contendo apenas o binário
 

@@ -4,7 +4,7 @@ description: Create an event and send RSVP responses with its named creation res
 ---
 
 <Note>
-Examples on this page target [source snapshot `7e5c198e`](https://github.com/oxidezap/whatsapp-rust/tree/7e5c198e1a25ea405faa7a69a47bc727ea15484c), not a crates.io release. Use the [current API guide](/guides/current-api) to select the matching dependency.
+These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Create an event
@@ -14,7 +14,7 @@ Use the builder for the non-exhaustive `EventCreationParams`. Only the name is r
 ```rust
 use whatsapp_rust::{Client, Jid, EventCreationParams, EventResponseType};
 
-async fn schedule(client: &Client, chat: &Jid) -> whatsapp_rust::anyhow::Result<()> {
+async fn schedule(client: &Client, chat: &Jid) -> Result<(), Box<dyn std::error::Error>> {
     let params = EventCreationParams::builder()
         .name("Launch".to_owned())
         .description("Release planning".to_owned())
@@ -48,4 +48,4 @@ For manual RSVP decryption, the core helper `wacore::event::decrypt_event_respon
 Use `EditRequest::new(target, replacement).with_secret(created.creator(), created.secret())`. The target addresses the original content; the returned send result describes the edit operation. Read the [send task reference](/api/send#edit_message) before overriding operation IDs.
 
 ## Source reference
-[Event builder and facade](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/features/events.rs) · [CreatedEvent and EventRef](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/src/features/creation.rs) · [Core RSVP helpers](https://github.com/oxidezap/whatsapp-rust/blob/7e5c198e1a25ea405faa7a69a47bc727ea15484c/wacore/src/event.rs)
+[Event builder and facade](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/events.rs) · [CreatedEvent and EventRef](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/creation.rs) · [Core RSVP helpers](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/event.rs)

@@ -77,12 +77,12 @@ The `Device` struct uses several custom serde strategies:
 |-------|----------|-------|
 | `noise_key`, `identity_key`, `signed_pre_key` | `key_pair_serde` | Custom serde for Signal `KeyPair` types |
 | `signed_pre_key_signature` | `BigArray` | Handles fixed-size arrays larger than 32 bytes |
-| `account` | `account_serde` | Bridges buffa protobuf types to serde (see below) |
+| `account` | `account_serde` | Bridges generated protobuf types to serde (see below) |
 | `device_props` | `#[serde(skip)]` | Transient, not persisted |
 | `client_profile` | `#[serde(skip)]` | Transient noise-handshake identity, not persisted |
 | `edge_routing_info`, `props_hash`, `next_pre_key_id`, `server_cert_chain` | `#[serde(default)]` | Backward-compatible optional fields |
 
-The `account` field holds an `ADVSignedDeviceIdentity` (a buffa-generated protobuf type that lacks `serde::Deserialize`). The `account_serde` module bridges this gap by encoding the protobuf struct to bytes on serialization and decoding on deserialization:
+The `account` field holds an `ADVSignedDeviceIdentity` (a generated protobuf type that lacks `serde::Deserialize`). The `account_serde` module bridges this gap by encoding the protobuf struct to bytes on serialization and decoding on deserialization:
 
 ```rust
 pub mod account_serde {

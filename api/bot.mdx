@@ -953,12 +953,7 @@ Builds the bot with the configured options.
 
 **Errors:**
 
-```rust
-#[non_exhaustive]
-pub enum BotBuilderError {
-    Other(anyhow::Error),
-}
-```
+See the [v0.8.0 `BotBuilderError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/bot.rs).
 
 | Variant | Cause |
 |---------|-------|
@@ -1102,10 +1097,10 @@ use whatsapp_rust::bot::MessageContext;
         let ctx = MessageContext::from_inbound(inbound, client.clone());
         let reply = {
             let mut value = wa::Message::default();
-            value.extended_text_message = buffa::MessageField::some({
+            value.extended_text_message = whatsapp_rust::protobuf::MessageField::some({
                 let mut value = wa::message::ExtendedTextMessage::default();
                 value.text = Some("Quoted reply!".to_string());
-                value.context_info = buffa::MessageField::some(ctx.build_quote_context());
+                value.context_info = whatsapp_rust::protobuf::MessageField::some(ctx.build_quote_context());
                 value
             });
             value
@@ -1227,6 +1222,8 @@ async fn main() -> anyhow::Result<()> {
 ---
 
 ## Cache configuration reference
+
+`signal_cache_max_entries` sets a soft target per Signal cache table. Leave it as `None` to use the SDK default. Dirty or checked-out entries stay resident until the SDK can evict them safely.
 
 The `CacheConfig` struct controls TTL and capacity for all internal caches. All fields have sensible defaults matching WhatsApp Web behavior.
 

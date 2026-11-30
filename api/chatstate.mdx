@@ -257,7 +257,7 @@ client.chatstate().send_paused(&recipient).await?;
 let upload = client.upload(audio_data, MediaType::Audio, Default::default()).await?;
 let message = {
     let mut value = wa::Message::default();
-    value.audio_message = buffa::MessageField::some({
+    value.audio_message = whatsapp_rust::protobuf::MessageField::some({
         let mut value = wa::message::AudioMessage::default();
         value.url = Some(upload.url.clone());
         value.direct_path = Some(upload.direct_path.clone());
