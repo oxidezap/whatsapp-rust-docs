@@ -1,15 +1,15 @@
 ---
-title: Primary-mobile sessions
-description: Configure opt-in registration, primary login and companion hosting with explicit host services
+title: Mobile sessions
+description: Configure native companion login, primary registration and linked-device hosting
 ---
 
 ## Select a mobile profile
 
-`mobile-core` enables the registration workflow, primary-device session configuration and companion-hosting APIs. It includes `instance-clock` and enables SQLite mobile provisioning when that backend is selected. `mobile-transport-native` separately adds the Tokio TCP adapter. Neither feature belongs to the default Web-companion profile.
+`mobile-core` enables registration, primary sessions, native companion sessions and companion hosting. It includes `instance-clock` and enables SQLite mobile provisioning when that backend is selected. `mobile-transport-native` separately adds the Tokio TCP adapter. Neither feature belongs to the default Web-companion profile.
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { version = "0.8", default-features = false, features = ["mobile-core"] }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6a26a6d50bf9f45f7b469821597553653dcc8c8a", default-features = false, features = ["mobile-core"] }
 ```
 
 Supply runtime, HTTP, transport and persistence adapters. For native TCP, add `mobile-transport-native` and select its factory explicitly. Browser and embedded hosts supply a bridge or another transport. Changing `ClientProfile` on a Web client does not perform registration or change the persisted account role.
@@ -25,6 +25,18 @@ Use `ClockedRuntime` and pass the same `Arc<dyn Clock>` to persistence. Construc
 `RegisteredMobileSession` retains the host's login profile, application version, Noise prologue and ephemeral-key provider. Select `with_primary_identity_policy` explicitly. The strict self-identity profile requires the device signature; an explicit account-signature-only profile still verifies the trusted account signature and rejects an invalid present device signature. Certificate expiry remains strict by default. The explicit legacy `IfPresent` profile permits absent expiry, while checking a present expiry and preserving trust-root, signature and static-key checks.
 
 A fresh primary requires host-generated `PrimaryAppStateKeyInput` or a validated existing app-state key before connecting. Protect key material and registration checkpoints. Keep Web and mobile storage namespaces separate. Mobile-marked storage cannot load through a Web builder, even with mobile support disabled.
+
+## Link a native companion
+
+Choose `MobileCompanionSession` to link a native client to an existing account while keeping its primary phone. This does not register or replace the primary. Supply the environment, login profile, validated login options, native `DeviceProps`, Noise prologue and ephemeral-key provider through its builder.
+
+For a new namespace, call `MobileCompanionSession::provision` with host-generated companion keys and the storage clock. The operation durably binds the keys to the environment, role and installation profile before connecting. Reuse that namespace on restart. A different installation profile cannot rebind its stored credentials.
+
+Select the session with `ClientBuilder::with_mobile_companion_session` and an explicit transport factory. `BotBuilder::with_mobile_companion_session` accepts both the session and its transport. If you call multiple mobile session setters, the last setter selects the role and, for the bot, its transport.
+
+Use the shared QR callback or `Event::PairingQrCode`. `BotBuilder::on_qr_code` receives the QR string and its validity duration. Show that invitation to the existing primary phone. Pairing verifies the signed identity and persists the credentials before sending the signed acknowledgement. An interrupted save must settle before reconnecting. Restored login uses the assigned account and companion slot rather than another registration payload.
+
+Phone-code login uses the existing pair-code API with valid native display metadata. Invalid metadata is rejected before the bot initializes storage. Keep QR contents, phone codes and invitation secrets out of logs.
 
 ## Register or import an account
 
@@ -50,13 +62,27 @@ Select `with_app_state_policy(MobileAppStatePolicy::...)` explicitly. `SnapshotC
 
 Use `client.mobile_primary()` on a bound primary session. Initialize its hosting journal once with the account raw ID and explicit ADV encoding, then restore that state on subsequent runs. The primary APIs support QR approval and phone-code exchanges, signed device-index publication, proof confirmation, revocation and topology reconciliation.
 
-QR approval parses `CompanionQr`, prepares and uploads an approval, then confirms the signed companion proof. Phone-code approval retains a `PrimaryCodeExchange` and routes only its matching authenticated finish. An upload result assigns a JID; it does not prove the companion identity. Confirmation also requires the original reference, trusted signatures and a fresh authenticated device/index observation.
+Use `CompanionLinkRequest` with `link_companion` for either a parsed `CompanionQr` or a pending `CompanionCodeRequestId`. The call serializes approval and binds its device-list query, code exchange and upload to the captured connection. Phone-code notifications publish `Event::CompanionCodeRequest`; inspect `pending_code_requests` and obtain the code through your own UI. Unsent cancellation preserves the attempt budget. Cancellation after entering the send path can leave an ambiguous write and consumes an attempt.
+
+An upload result assigns a JID; it does not prove the companion identity. Confirmation requires the original reference, trusted signatures and a fresh authenticated device/index observation. `confirm_from_server` fetches the signed proof through the prekey API. Bootstrap also attempts that confirmation before sending peer data. If the companion has not published its prekeys yet, retain the acknowledged operation and retry confirmation later. Do not resubmit an accepted invitation.
+
+The staged `prepare_qr`, `upload_prepared` and explicit-proof `confirm` APIs remain available for hosts that manage each checkpoint themselves.
+
+### Handle approval continuations
+
+An authenticated server reply may request a corrected timestamp, a method change or explicit challenges. `link_companion` handles at most one timestamp correction and four exchanges. It re-signs the same reserved index after a fresh device-list query and leaves your clock unchanged.
+
+Configure `RegisteredMobileSession::with_approval_challenges` with a `CompanionApprovalHandler` and a positive timeout when your host implements passkey creation or confirmation UI. `support` advertises only capabilities the host actually implements. `complete` returns the matching completion after that real flow succeeds. The SDK checks the completion kind, bounds the callback and stops on connection replacement. Do not re-enter primary mutation APIs from the callback.
+
+Without a suitable handler, or when the server selects another method, the API returns `PrimaryManagementError::ApprovalContinuationRequired`. Inspect `pending_approval` to present the retained continuation. A QR flow can resume with its original invitation after restart; its secret is required and is not stored in the journal. Phone-code secrets are not persisted, so an interrupted code exchange requires a fresh invitation after settling the old operation.
+
+A method change does not acknowledge a link. Cancel the known continuation and start the selected flow with a fresh invitation. Do not invent a Shortcake handoff key or report a passkey as created without completing its platform flow.
 
 Device-index allocation is durable and monotonic. Cancelled indexes stay spent. `current_index` and `valid_indexes` have different meanings. PN/LID aliases can represent the same slot; reconcile them against authenticated mappings and key indexes. There is no server-side compare-and-swap guarantee.
 
 ### Approval and maintenance recovery
 
-Inspect `pending_stage()` after interruption. `cancel_prepared` only cancels an unsent preparation. After attempted upload, `settle_unsuccessful_approval` releases the active slot while retaining a bounded public recovery tombstone. `abandoned_approvals` and `recover_abandoned_approval` handle late results with original identity/proof bindings. No observation proves a delayed result can never arrive.
+Inspect `pending_stage()` and `pending_approval()` after interruption. `cancel_prepared` cancels an unsent preparation or a known server continuation. The reserved key index remains spent. After an ambiguous upload, `settle_unsuccessful_approval` releases the active slot while retaining a bounded public recovery tombstone. `abandoned_approvals` and `recover_abandoned_approval` handle late results with original identity/proof bindings. No observation proves a delayed result can never arrive.
 
 `revoke`, `revoke_all` and `reconcile` preserve the allocation high-water mark. Revocation can include authenticated owned devices that were not locally proof-confirmed. Retained maintenance intent resumes through `resume_maintenance`; topology drift may require `refresh_maintenance_indexes`. Do not discard recovery records to bypass journal capacity.
 
@@ -70,6 +96,8 @@ Retain upload descriptors, IDs, hashes and exact payload bindings before dispatc
 
 ## Validate your host
 
-Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
+Construct `MobileSessionBinding` with `MobileSessionBinding::new` rather than a public struct literal. Native companion bindings add `companion_installation`, so older literals need migration even though old serialized primary bindings still decode through the field's default. Use the companion session's provisioning API to derive its installation binding.
+
+Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/6a26a6d50bf9f45f7b469821597553653dcc8c8a/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/6a26a6d50bf9f45f7b469821597553653dcc8c8a/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/6a26a6d50bf9f45f7b469821597553653dcc8c8a/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
 
 Direct SQLite consumers enable its `mobile` feature for initialization/import. Role-binding reads and writes remain available without it so feature-off builds still recognize mobile namespaces. Browser consumers additionally select `js`, disable native defaults and provide their own services. WASM linking alone does not qualify browser execution or an ESP32 build.

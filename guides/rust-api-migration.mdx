@@ -166,7 +166,9 @@ Use the generation-scoped `CallHandle::phase` for signaling snapshots, independe
 
 ## Update current host integrations
 
-The minimum compiler is Rust 1.95. Browser SQLite host hooks now require explicit `js` opt-in. Primary-mobile configuration is a separate optional workflow with aligned runtime/storage clocks, explicit environment trust and persisted role binding. Follow [mobile sessions](/guides/mobile-sessions).
+The minimum compiler is Rust 1.95. Browser SQLite host hooks now require explicit `js` opt-in. Mobile configuration is a separate optional workflow with aligned runtime/storage clocks, explicit environment trust and persisted role binding. Select a native companion session to keep the primary phone, or a registered primary session to host companions. Follow [mobile sessions](/guides/mobile-sessions).
+
+Replace `MobileSessionBinding` struct literals with `MobileSessionBinding::new` for primary bindings. The added `companion_installation` field defaults during deserialization but still breaks older Rust literals. Use `MobileCompanionSession::provision` to derive and persist a companion installation binding.
 
 Replace positional chat-clear flags with `ClearChatOptions`; prefer `set_text_status` for About updates. Use `Newsletter::send_poll` for plaintext channel polls. Replace removed process-global Signal crypto hooks with the [runtime-owned provider](/advanced/signal-protocol#cryptographic-primitives). Historical Signal storage remains supported through bounded codecs and record components; this does not preserve removed implementation module paths.
 
