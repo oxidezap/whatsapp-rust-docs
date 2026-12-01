@@ -9,7 +9,7 @@ description: Configure native companion login, primary registration and linked-d
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d7659fad41fce3848d0d7fcd2170dd365d55ecd9", default-features = false, features = ["mobile-core"] }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "34e4ad9d7d03972e69005ff7ad1d9a4c56477b08", default-features = false, features = ["mobile-core"] }
 ```
 
 Supply runtime, HTTP, transport and persistence adapters. For native TCP, add `mobile-transport-native` and select its factory explicitly. Browser and embedded hosts supply a bridge or another transport. Changing `ClientProfile` on a Web client does not perform registration or change the persisted account role.
@@ -104,6 +104,6 @@ Retain upload descriptors, IDs, hashes and exact payload bindings before dispatc
 
 Construct `MobileSessionBinding` with `MobileSessionBinding::new` rather than a public struct literal. Native companion bindings add `companion_installation` and `companion_bootstrap_complete`, so older literals need migration even though old serialized primary bindings still decode through the fields' defaults. Use the companion session's provisioning API to derive its installation binding. Records without a bootstrap checkpoint conservatively retain unfinished work.
 
-Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/d7659fad41fce3848d0d7fcd2170dd365d55ecd9/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/d7659fad41fce3848d0d7fcd2170dd365d55ecd9/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/d7659fad41fce3848d0d7fcd2170dd365d55ecd9/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
+Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/34e4ad9d7d03972e69005ff7ad1d9a4c56477b08/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/34e4ad9d7d03972e69005ff7ad1d9a4c56477b08/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/34e4ad9d7d03972e69005ff7ad1d9a4c56477b08/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
 
 Direct SQLite consumers enable its `mobile` feature for initialization/import. Role-binding reads and writes remain available without it so feature-off builds still recognize mobile namespaces. Browser consumers additionally select `js`, disable native defaults and provide their own services. WASM linking alone does not qualify browser execution or an ESP32 build.
