@@ -17,7 +17,7 @@ let labels = client.labels();
 
 ## Create or rename a custom list
 
-Use `ChatLabel::custom(id, name)` for a new list. It sets `list_type = Some(5)`, the protocol's `CUSTOM` type, and `is_active = Some(true)`. Choose the color and optional `order_index` before calling `write_label`.
+Use `ChatLabel::custom(id, name)` for a new list. It sets `list_type = Some(5)`, the protocol's `CUSTOM` type, and `is_active = Some(true)`. The constructor neither allocates nor validates the ID. Writes reject empty IDs and preserve existing opaque IDs. Follow the numeric allocation guidance below for new lists. Choose the color and optional `order_index` before calling `write_label`.
 
 Capture a connection guard before reading the state used to validate a write. Keep that guard through the write. If it returns `AppStateError::StaleConnection`, acquire a new guard, read and validate again before deciding whether to retry. An interrupted request may already have reached the server.
 
