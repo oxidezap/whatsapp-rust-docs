@@ -9,7 +9,7 @@ description: Configure native companion login, primary registration and linked-d
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6a26a6d50bf9f45f7b469821597553653dcc8c8a", default-features = false, features = ["mobile-core"] }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "3a62d48011ed5a7931b58bb4de3967e6637e6aac", default-features = false, features = ["mobile-core"] }
 ```
 
 Supply runtime, HTTP, transport and persistence adapters. For native TCP, add `mobile-transport-native` and select its factory explicitly. Browser and embedded hosts supply a bridge or another transport. Changing `ClientProfile` on a Web client does not perform registration or change the persisted account role.
@@ -35,6 +35,8 @@ For a new namespace, call `MobileCompanionSession::provision` with host-generate
 Select the session with `ClientBuilder::with_mobile_companion_session` and an explicit transport factory. `BotBuilder::with_mobile_companion_session` accepts both the session and its transport. If you call multiple mobile session setters, the last setter selects the role and, for the bot, its transport.
 
 Use the shared QR callback or `Event::PairingQrCode`. `BotBuilder::on_qr_code` receives the QR string and its validity duration. Show that invitation to the existing primary phone. Pairing verifies the signed identity and persists the credentials before sending the signed acknowledgement. An interrupted save must settle before reconnecting. Restored login uses the assigned account and companion slot rather than another registration payload.
+
+The installation binding retains an unfinished bootstrap across process restarts, even if the account's push name is already known. Only a completed initial sync checkpoints that work as complete. A failed completion save leaves the durable requirement pending, so restart can repeat sync safely. Re-pairing resets the requirement. An older connection cannot checkpoint another pairing's identity.
 
 Phone-code login uses the existing pair-code API with valid native display metadata. Invalid metadata is rejected before the bot initializes storage. Keep QR contents, phone codes and invitation secrets out of logs.
 
@@ -70,11 +72,15 @@ The staged `prepare_qr`, `upload_prepared` and explicit-proof `confirm` APIs rem
 
 ### Handle approval continuations
 
-An authenticated server reply may request a corrected timestamp, a method change or explicit challenges. `link_companion` handles at most one timestamp correction and four exchanges. It re-signs the same reserved index after a fresh device-list query and leaves your clock unchanged.
+An authenticated server reply may request a corrected timestamp, a method change or explicit challenges. `link_companion` handles at most one timestamp correction and four exchanges. It re-signs the same reserved index after a fresh device-list query and leaves your clock unchanged. If the signed allocation mark has advanced past that reserved index, correction stops and retains the higher mark. Cancel the known continuation and use a fresh invitation.
 
 Configure `RegisteredMobileSession::with_approval_challenges` with a `CompanionApprovalHandler` and a positive timeout when your host implements passkey creation or confirmation UI. `support` advertises only capabilities the host actually implements. `complete` returns the matching completion after that real flow succeeds. The SDK checks the completion kind, bounds the callback and stops on connection replacement. Do not re-enter primary mutation APIs from the callback.
 
-Without a suitable handler, or when the server selects another method, the API returns `PrimaryManagementError::ApprovalContinuationRequired`. Inspect `pending_approval` to present the retained continuation. A QR flow can resume with its original invitation after restart; its secret is required and is not stored in the journal. Phone-code secrets are not persisted, so an interrupted code exchange requires a fresh invitation after settling the old operation.
+Without a suitable handler, or when the server selects another method, the API returns `PrimaryManagementError::ApprovalContinuationRequired`. Inspect `pending_approval` to present the retained continuation. A QR flow can resume with its original invitation after restart; its secret is required and is not stored in the journal. Completed challenges are retained, so retrying the operation does not run the same completed confirmation again.
+
+After an authenticated phone-code exchange, a returned approval error is `PrimaryManagementError::ApprovalInterrupted`. It contains the original error and a protected `CompanionApprovalResume`. Keep that handle and pass `resume.invitation()` to a new `CompanionLinkRequest` with the original request metadata. This uses the existing approval path without another code exchange. A retained pending approval keeps its reserved index. The handle's secret is zeroized on drop and has no Debug or serialization support. The journal still blocks an ambiguous upload until reconciliation.
+
+If you drop the future before it returns the capability, or lose the capability afterward, the SDK cannot recover the code invitation's secret from its journal. Settle that operation before starting a fresh invitation. Keep a QR invitation or resume handle alive while borrowing it for a retry.
 
 A method change does not acknowledge a link. Cancel the known continuation and start the selected flow with a fresh invitation. Do not invent a Shortcake handoff key or report a passkey as created without completing its platform flow.
 
@@ -96,8 +102,8 @@ Retain upload descriptors, IDs, hashes and exact payload bindings before dispatc
 
 ## Validate your host
 
-Construct `MobileSessionBinding` with `MobileSessionBinding::new` rather than a public struct literal. Native companion bindings add `companion_installation`, so older literals need migration even though old serialized primary bindings still decode through the field's default. Use the companion session's provisioning API to derive its installation binding.
+Construct `MobileSessionBinding` with `MobileSessionBinding::new` rather than a public struct literal. Native companion bindings add `companion_installation` and `companion_bootstrap_complete`, so older literals need migration even though old serialized primary bindings still decode through the fields' defaults. Use the companion session's provisioning API to derive its installation binding. Records without a bootstrap checkpoint conservatively retain unfinished work.
 
-Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/6a26a6d50bf9f45f7b469821597553653dcc8c8a/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/6a26a6d50bf9f45f7b469821597553653dcc8c8a/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/6a26a6d50bf9f45f7b469821597553653dcc8c8a/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
+Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/3a62d48011ed5a7931b58bb4de3967e6637e6aac/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/3a62d48011ed5a7931b58bb4de3967e6637e6aac/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/3a62d48011ed5a7931b58bb4de3967e6637e6aac/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
 
 Direct SQLite consumers enable its `mobile` feature for initialization/import. Role-binding reads and writes remain available without it so feature-off builds still recognize mobile namespaces. Browser consumers additionally select `js`, disable native defaults and provide their own services. WASM linking alone does not qualify browser execution or an ESP32 build.
