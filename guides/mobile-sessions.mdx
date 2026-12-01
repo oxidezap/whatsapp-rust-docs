@@ -9,7 +9,7 @@ description: Configure native companion login, primary registration and linked-d
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "3a62d48011ed5a7931b58bb4de3967e6637e6aac", default-features = false, features = ["mobile-core"] }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d7659fad41fce3848d0d7fcd2170dd365d55ecd9", default-features = false, features = ["mobile-core"] }
 ```
 
 Supply runtime, HTTP, transport and persistence adapters. For native TCP, add `mobile-transport-native` and select its factory explicitly. Browser and embedded hosts supply a bridge or another transport. Changing `ClientProfile` on a Web client does not perform registration or change the persisted account role.
@@ -78,7 +78,7 @@ Configure `RegisteredMobileSession::with_approval_challenges` with a `CompanionA
 
 Without a suitable handler, or when the server selects another method, the API returns `PrimaryManagementError::ApprovalContinuationRequired`. Inspect `pending_approval` to present the retained continuation. A QR flow can resume with its original invitation after restart; its secret is required and is not stored in the journal. Completed challenges are retained, so retrying the operation does not run the same completed confirmation again.
 
-After an authenticated phone-code exchange, a returned approval error is `PrimaryManagementError::ApprovalInterrupted`. It contains the original error and a protected `CompanionApprovalResume`. Keep that handle and pass `resume.invitation()` to a new `CompanionLinkRequest` with the original request metadata. This uses the existing approval path without another code exchange. A retained pending approval keeps its reserved index. The handle's secret is zeroized on drop and has no Debug or serialization support. The journal still blocks an ambiguous upload until reconciliation.
+After an authenticated phone-code exchange, a returned approval error is `PrimaryManagementError::ApprovalInterrupted`. Match its `source` for the original connection, storage or validation error, and retain its protected `CompanionApprovalResume`. Failures before that exchange authenticates, and QR failures, retain their direct error variants. Keep the handle and pass `resume.invitation()` to a new `CompanionLinkRequest` with the original request metadata. This uses the existing approval path without another code exchange. A retained pending approval keeps its reserved index. The handle's secret is zeroized on drop and has no Debug or serialization support. The journal still blocks an ambiguous upload until reconciliation.
 
 If you drop the future before it returns the capability, or lose the capability afterward, the SDK cannot recover the code invitation's secret from its journal. Settle that operation before starting a fresh invitation. Keep a QR invitation or resume handle alive while borrowing it for a retry.
 
@@ -104,6 +104,6 @@ Retain upload descriptors, IDs, hashes and exact payload bindings before dispatc
 
 Construct `MobileSessionBinding` with `MobileSessionBinding::new` rather than a public struct literal. Native companion bindings add `companion_installation` and `companion_bootstrap_complete`, so older literals need migration even though old serialized primary bindings still decode through the fields' defaults. Use the companion session's provisioning API to derive its installation binding. Records without a bootstrap checkpoint conservatively retain unfinished work.
 
-Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/3a62d48011ed5a7931b58bb4de3967e6637e6aac/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/3a62d48011ed5a7931b58bb4de3967e6637e6aac/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/3a62d48011ed5a7931b58bb4de3967e6637e6aac/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
+Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/d7659fad41fce3848d0d7fcd2170dd365d55ecd9/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/d7659fad41fce3848d0d7fcd2170dd365d55ecd9/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/d7659fad41fce3848d0d7fcd2170dd365d55ecd9/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
 
 Direct SQLite consumers enable its `mobile` feature for initialization/import. Role-binding reads and writes remain available without it so feature-off builds still recognize mobile namespaces. Browser consumers additionally select `js`, disable native defaults and provide their own services. WASM linking alone does not qualify browser execution or an ESP32 build.
