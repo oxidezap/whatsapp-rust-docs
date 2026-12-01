@@ -3,7 +3,7 @@ title: Labels
 description: Create, delete, and associate WhatsApp chat labels, and react to label changes from linked devices
 ---
 
-The `Labels` feature manages WhatsApp chat labels (etiquetas) — the colored tags WhatsApp Business uses to organize chats. Outbound calls create, rename, recolor, or delete labels and add or remove a label on a chat. Inbound label changes made on a linked device (such as WhatsApp Web or the phone) are delivered as events.
+The `Labels` API manages chat labels and custom chat lists. You can write a complete definition, rename a list without dropping metadata, delete it, and add or remove chats. Changes from the phone and other linked devices arrive as events.
 
 Labels sync across all linked devices via WhatsApp's app state sync mechanism (the `regular` collection, action version 3).
 
@@ -15,11 +15,68 @@ Access label operations through the client:
 let labels = client.labels();
 ```
 
-## Create or update a label
+## Create or rename a custom list
+
+Use `ChatLabel::custom(id, name)` for a new list. It sets `list_type = Some(5)`, the protocol's `CUSTOM` type, and `is_active = Some(true)`. Choose the color and optional `order_index` before calling `write_label`.
+
+Capture a connection guard before reading the state used to validate a write. Keep that guard through the write. If it returns `AppStateError::StaleConnection`, acquire a new guard, read and validate again before deciding whether to retry. An interrupted request may already have reached the server.
+
+```rust
+use whatsapp_rust::{AppStateError, ChatLabel, Client, LabelWriteOutcome};
+
+pub async fn create_list(
+    client: &Client,
+    reserved_id: &str,
+) -> Result<LabelWriteOutcome, AppStateError> {
+    let guard = client.labels().guard()?;
+    let mut list = ChatLabel::custom(reserved_id, "Work");
+    list.color = Some(2);
+    list.order_index = Some(10);
+    guard.write_label(&list).await
+}
+
+pub async fn rename_list(
+    client: &Client,
+    id: &str,
+    name: &str,
+) -> Result<Option<LabelWriteOutcome>, AppStateError> {
+    let guard = client.labels().guard()?;
+    let view = guard.view().await?;
+    let Some(mut list) = view.label(id).cloned() else {
+        return Ok(None);
+    };
+    list.name = name.to_owned();
+    guard.write_label(&list).await.map(Some)
+}
+```
+
+`write_label` writes the complete definition, including `predefined_id`, `order_index`, `is_active`, `list_type`, `is_immutable`, and `mute_end_time_ms`. It preserves absent fields and explicit zero or false values. It stamps a new action time instead of reusing the read-only `action_timestamp_ms`. Unknown list types return `InvalidRequest` before sending because the current protobuf codec cannot encode them.
+
+`LabelWriteOutcome::Synced` means the accepted patch was followed by a verified projection advance. `SyncPending` means the write was accepted but that follow-up could not be confirmed. Neither outcome requires sending the mutation again. The unguarded `client.labels().write_label(&list)` returns `Result<(), AppStateError>` and uses the same encoder.
+
+### Allocate IDs
+
+The ID is an account-wide upsert key. Reusing it replaces a definition. There is no create-only server operation or global reservation in this API.
+
+WhatsApp Web allocates one greater than the largest stored numeric ID, starting at `1`. For new lists, use positive decimal IDs that fit a signed 32-bit integer so they also fit the protocol's reordering action. Negative IDs include system lists, such as `-1004` for Meta AI. Keep IDs read from the server unchanged.
+
+Coordinate allocations across your writers and persist each reservation. A connection guard does not reserve an ID against another device. A synced `ChatLabelsView` contains custom lists, so its largest ID alone does not establish that an ID is unused account-wide. Even Web's local maximum cannot prevent two devices from creating the same ID concurrently. Reconcile writes made by the phone and other devices before allocating again.
+
+### Choose colors and visibility
+
+Colors are integer palette indices, not RGB values. The legacy Android and iPhone palettes both use `0..=19`, with different colors. The newer list-pill UI uses `0..=21` and reserves `0` and `10` for AI lists. Its selectable custom indices are `1..=9` and `11..=21`. Indices `1..=9` and `11..=19` fit both generations.
+
+For example, index `2` is `#FFD429` in legacy Android, `#C1A03F` in legacy iPhone, and `#CB2910` in the list-pill palette. Preserve the index when renaming rather than converting it through your UI's displayed RGB value. To append, choose an order greater than the existing order values; coordinate this with other writers too.
+
+For the active custom-list format used by Web, send `CUSTOM` with `is_active = Some(true)`. Add chats through `add_chat_label` or a guarded `apply_chat_labels` batch. Phone display also depends on the app version and account rollout. The SDK does not force-enable a phone feature.
+
+These wire and UI rules were checked against WhatsApp Web `2.3000.1054751086`, including `WAWebLabelSync`, `WAWebBizLabelEditingAction`, `WAWebDBLabelDatabaseApi`, `WAWebListUtils`, and `WAWebLabelPillColors`. This is source and synthetic protocol validation, not a live phone acceptance test.
+
+## Write a legacy label
 
 ### create_label
 
-Create a new label or update an existing one. Because app state is an upsert keyed by `label_id`, calling this with an existing `label_id` renames or recolors that label.
+`create_label` writes a legacy definition containing only name, color and a false deletion marker. It does not set the custom-list type or preserve other metadata. Use `write_label` for new custom lists and metadata-preserving updates.
 
 ```rust
 pub async fn create_label(
@@ -40,7 +97,7 @@ pub async fn create_label(
 // Create a new "Work" label
 client.labels().create_label("5", "Work", 2).await?;
 
-// Rename and recolor the same label later
+// Replace the same legacy definition
 client.labels().create_label("5", "Clients", 4).await?;
 ```
 
@@ -246,7 +303,7 @@ App state sync requires the relevant encryption keys, which arrive during initia
 
 ## Error handling
 
-All methods return `Result<(), AppStateError>`. If you pass an empty `label_id` (or an empty `name` to `create_label`), the call fails immediately with `AppStateError::InvalidRequest` before any network work is done.
+Unguarded writes return `Result<(), AppStateError>`. Guarded writes return `Result<LabelWriteOutcome, AppStateError>`. An empty `label_id` or definition name returns `AppStateError::InvalidRequest` before network work.
 
 A call can also return `AppStateError::Internal` if no app state sync key is available yet, a network error occurred, or an app-state version conflict with another device could not be resolved after 5 rebuild-and-resend attempts (see [App state sync](#app-state-sync) above).
 
