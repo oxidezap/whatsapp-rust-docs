@@ -172,6 +172,10 @@ Native companion login and the binding migration in the next paragraph require t
 
 At that revision, select a native companion session to keep the primary phone, or a registered primary session to host companions. Replace `MobileSessionBinding` struct literals with `MobileSessionBinding::new` for primary bindings. The added `companion_installation` and `companion_bootstrap_complete` fields default during deserialization but still break older Rust literals. Use `MobileCompanionSession::provision` to derive and persist a companion installation binding and its bootstrap requirement.
 
+`MobileSessionBinding` and `StoredMobileRole` are non-exhaustive at that revision. Use the constructors and retain a wildcard when matching the stored role so future additions do not require another literal or match rewrite.
+
+`MobileSessionBinding::new` initializes `primary_state` to `None`. When replacing a literal, carry its existing `primary_state` into the constructed binding and call `validate()` before persisting or using it. Restoring an existing binding must preserve that journal, its account epoch and spent key indexes.
+
 Replace positional chat-clear flags with `ClearChatOptions`; prefer `set_text_status` for About updates. Use `Newsletter::send_poll` for plaintext channel polls. Replace removed process-global Signal crypto hooks with the [runtime-owned provider](/advanced/signal-protocol#cryptographic-primitives). Historical Signal storage remains supported through bounded codecs and record components; this does not preserve removed implementation module paths.
 
 For recoverable history, install `HistorySyncDurabilityHook` and retain notification records for host-scheduled replay. The capture-only contract above remains separate. Audit your custom backend's pending-inbound operations even if you use history durability without a live-message hook. Inspect must-use shutdown reports and wait separately for crate-owned store release.
