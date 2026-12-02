@@ -9,7 +9,7 @@ description: Configure native companion login, primary registration and linked-d
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "db5cccdb02f7e727f590e1324dea5438ade07e7a", default-features = false, features = ["mobile-core"] }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "a2a9a92624d30c810aade648af3574cbd6986860", default-features = false, features = ["mobile-core"] }
 ```
 
 Supply runtime, HTTP, transport and persistence adapters. For native TCP, add `mobile-transport-native` and select its factory explicitly. Browser and embedded hosts supply a bridge or another transport. Changing `ClientProfile` on a Web client does not perform registration or change the persisted account role.
@@ -30,7 +30,9 @@ A fresh primary requires host-generated `PrimaryAppStateKeyInput` or a validated
 
 Choose `MobileCompanionSession` to link a native client to an existing account while keeping its primary phone. This does not register or replace the primary. Supply the environment, login profile, validated login options, native `DeviceProps`, Noise prologue and ephemeral-key provider through its builder.
 
-For a new namespace, call `MobileCompanionSession::provision` with host-generated companion keys and the storage clock. The operation durably binds the keys to the environment, role and installation profile before connecting. Reuse that namespace on restart. A different installation profile cannot rebind its stored credentials.
+For a new namespace, call `MobileCompanionSession::provision` with a dedicated backend and host-generated companion keys. The operation durably binds the keys to the environment, role and installation profile before connecting. Reuse that namespace on restart. A different installation profile cannot rebind its stored credentials.
+
+Provisioning validates the complete static registration payload before saving keys. Building a mobile bot requires an existing provisioned namespace; a rejected build leaves an empty namespace available for provisioning.
 
 Select the session with `ClientBuilder::with_mobile_companion_session` and an explicit transport factory. `BotBuilder::with_mobile_companion_session` accepts both the session and its transport. If you call multiple mobile session setters, the last setter selects the role and, for the bot, its transport.
 
@@ -66,7 +68,11 @@ Use `client.mobile_primary()` on a bound primary session. Initialize its hosting
 
 Use `CompanionLinkRequest` with `link_companion` for either a parsed `CompanionQr` or a pending `CompanionCodeRequestId`. The call serializes approval and binds its device-list query, code exchange and upload to the captured connection. Phone-code notifications publish `Event::CompanionCodeRequest`; inspect `pending_code_requests` and obtain the code through your own UI. Unsent cancellation preserves the attempt budget. Cancellation after entering the send path can leave an ambiguous write and consumes an attempt.
 
+Repeated code references do not restart their original expiry or attempt budget. Each connection admits up to 256 distinct references to bound replay tracking. Renew the connection before accepting more invitations if that limit is reached.
+
 An upload result assigns a JID; it does not prove the companion identity. Confirmation requires the original reference, trusted signatures and a fresh authenticated device/index observation. `confirm_from_server` fetches the signed proof through the prekey API. Bootstrap also attempts that confirmation before sending peer data. If the companion has not published its prekeys yet, retain the acknowledged operation and retry confirmation later. Do not resubmit an accepted invitation.
+
+Use the exact acknowledged JID for bootstrap and history dispatch. An owned PN/LID alias can validate confirmation without changing that target. A mismatched dispatch target is rejected before network confirmation or clearing the pending approval.
 
 The staged `prepare_qr`, `upload_prepared` and explicit-proof `confirm` APIs remain available for hosts that manage each checkpoint themselves.
 
@@ -92,6 +98,8 @@ Device-index allocation is durable and monotonic. Cancelled indexes stay spent. 
 
 Inspect `pending_stage()` and `pending_approval()` after interruption. `cancel_prepared` cancels an unsent preparation or a known server continuation. The reserved key index remains spent. After an ambiguous upload, `settle_unsuccessful_approval` releases the active slot while retaining a bounded public recovery tombstone. `abandoned_approvals` and `recover_abandoned_approval` handle late results with original identity/proof bindings. No observation proves a delayed result can never arrive.
 
+Abandoned records discard UI continuation data, including friction coordinates. They retain the signed recovery material and spent index. An active pending continuation keeps the data required to resume.
+
 `revoke`, `revoke_all` and `reconcile` preserve the allocation high-water mark. Revocation can include authenticated owned devices that were not locally proof-confirmed. Retained maintenance intent resumes through `resume_maintenance`; topology drift may require `refresh_maintenance_indexes`. Do not discard recovery records to bypass journal capacity.
 
 ### Bootstrap and history dispatch
@@ -106,6 +114,6 @@ Retain upload descriptors, IDs, hashes and exact payload bindings before dispatc
 
 Construct `MobileSessionBinding` with `MobileSessionBinding::new` rather than a public struct literal. Native companion bindings add `companion_installation` and `companion_bootstrap_complete`, so older literals need migration even though old serialized primary bindings still decode through the fields' defaults. Use the companion session's provisioning API to derive its installation binding. Records without a bootstrap checkpoint conservatively retain unfinished work.
 
-Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/db5cccdb02f7e727f590e1324dea5438ade07e7a/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/db5cccdb02f7e727f590e1324dea5438ade07e7a/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/db5cccdb02f7e727f590e1324dea5438ade07e7a/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
+Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/a2a9a92624d30c810aade648af3574cbd6986860/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/a2a9a92624d30c810aade648af3574cbd6986860/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/a2a9a92624d30c810aade648af3574cbd6986860/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
 
 Direct SQLite consumers enable its `mobile` feature for initialization/import. Role-binding reads and writes remain available without it so feature-off builds still recognize mobile namespaces. Browser consumers additionally select `js`, disable native defaults and provide their own services. WASM linking alone does not qualify browser execution or an ESP32 build.
