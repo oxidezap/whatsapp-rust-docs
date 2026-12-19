@@ -434,7 +434,7 @@ This only removes the message from your own devices. The other party can still s
 
 ## Shared chat theme
 
-Use `client.chat_themes()` to set or clear the theme everyone in a DM or group sees. The change applies to everyone in the chat, whoever sets it. In a group any member may change it, not only admins. Other chats are rejected before sending. The methods return the `SendResult` of the theme setting message.
+Use `client.chat_themes()` to set or clear the shared theme of a DM or group. The theme is scoped to the chat, and in a group any member may change it, not only admins. Other chats are rejected before sending. To undo a theme you set, call `clear(chat)` on the same facade.
 
 ```rust
 use whatsapp_rust::{ChatTheme, ChatWallpaper, Client, Jid};
@@ -446,11 +446,12 @@ async fn set_theme(client: &Client, chat: Jid) -> Result<(), Box<dyn std::error:
             dim_level: Some(0.5),
         },
     );
-    client.chat_themes().set(chat.clone(), theme).await?;
-    client.chat_themes().clear(chat).await?;
+    client.chat_themes().set(chat, theme).await?;
     Ok(())
 }
 ```
+
+The methods return the `SendResult` of the theme setting message. That result confirms the setting went through the send pipeline. It does not validate that every participant device applied or rendered the theme, so do not treat a returned result as UI confirmation on all devices.
 
 A partial theme travels exactly as you construct it. Whether receivers preserve the omitted half is not verified against a live client, so set both halves when you need a deterministic result. Color scheme IDs are opaque catalog strings.
 

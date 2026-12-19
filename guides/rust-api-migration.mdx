@@ -17,7 +17,7 @@ whatsapp-rust = "0.9"
 | Compiler | Rust 1.95 or newer. The Cargo MSRV is unchanged. |
 | TLS provider | With `default-features = false`, the bundled HTTP and WebSocket adapters select no rustls crypto provider until you enable `ring` or `aws-lc-rs`, or install a process-wide provider. Default builds enable `ring` and need no change. |
 | TLS connector | `default_tls_connector()` now returns a `Result`. Add `?` at your call site, or handle the error at construction time. |
-| Metrics | The workspace `metrics` facade moved from 0.24 to 0.25, and the bundled Prometheus exporter moved with it. Keep your recorder on the same `metrics` major, because two majors in one binary means two separate globals. |
+| Metrics | The workspace `metrics` facade moved from 0.24 to 0.25, and the bundled Prometheus exporter moved with it. Keep your recorder on the same metrics version line (0.25). Two different 0.x lines in one binary means two separate recorder globals, so the SDK emits into one global while your scrape reads the other. |
 | RTC media crates | Exact `=0.21.1` pins relaxed to compatible patch releases. Drop a matching pin of your own if you added one. |
 | Mobile | The mobile profiles from the previous docs pin now ship in the published `0.9.0` crate. Use the version dependency above instead of a git pin. |
 

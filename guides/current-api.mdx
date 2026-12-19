@@ -77,7 +77,7 @@ Selection does not create a row. Stop an account's background tasks before reset
 
 ## Migrating existing integrations
 
-Follow the [migration guide](/guides/rust-api-migration) when moving from v0.8.0 to v0.9.0. Installation and reference examples use the published crate. Before upgrading, select a rustls provider if you disable default features, handle the `Result` from `default_tls_connector()`, convert `PatchList` snapshots, and keep your metrics recorder on the same `metrics` major. See [the migration guide](/guides/rust-api-migration), [retained plaintext](/advanced/inbound-durability#retained-plaintext-on-current-main), [group capture](/api/groups#durable-notification-capture), and [identity learning](/api/contacts#learning-lid-and-phone-aliases).
+Follow the [migration guide](/guides/rust-api-migration) when moving from v0.8.0 to v0.9.0. Installation and reference examples use the published crate. Before upgrading, select a rustls provider if you disable default features, handle the `Result` from `default_tls_connector()`, convert `PatchList` snapshots, and keep your metrics recorder on the same version line (0.25). See [the migration guide](/guides/rust-api-migration), [retained plaintext](/advanced/inbound-durability#retained-plaintext-on-current-main), [group capture](/api/groups#durable-notification-capture), and [identity learning](/api/contacts#learning-lid-and-phone-aliases).
 
 ## Current host and workflow additions
 
