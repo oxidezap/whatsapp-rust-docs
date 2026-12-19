@@ -4,7 +4,7 @@ description: Send content and address edits, reactions, revokes, pins and keeps 
 ---
 
 <Note>
-These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
+These examples target [whatsapp-rust 0.9.0](https://docs.rs/whatsapp-rust/0.9.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## send
@@ -84,7 +84,7 @@ For an encrypted edit, use `EditRequest::with_secret(original_creator, original_
 
 ## pin_message
 
-`pin_message(&MessageRef, PinDuration)` accepts `Hours24`, `Days7` or `Days30`. Use the original group author in a received group reference.
+`pin_message(&MessageRef, PinDuration)` accepts `Hours24`, `Days7`, `Days30` or `Always`. The default is still seven days. `Always` keeps the message pinned until someone unpins it. Use the original group author in a received group reference.
 
 ## unpin_message
 
@@ -106,6 +106,93 @@ async fn act(client: &Client, target: &MessageRef<'_>) -> Result<(), Box<dyn std
 }
 ```
 
+## Schedule a message
+
+Use `client.scheduled().prepare(chat, message, send_at)` to seal a text, photo or video message for a direct or group chat. `send_at` is a Unix timestamp in seconds. Preparation reserves the message ID and returns a `PreparedScheduledMessage`. That return value is an in-memory handle for this process, not a durable record. It sends nothing.
+
+Pass your own durable store into the flow below. Extract the message reference, the reveal key ID and the reveal key bytes from the prepared handle into your record, and save that record through your store before you publish. Your store must keep its own durable copy before it returns `Ok`. If saving fails, the flow returns that error and never calls `publish`. The SDK does not store a prepared schedule for you, so an uncertain publish outcome leaves you to reconcile from the record your store kept. Protect the reveal key as secret account data and do not log the record.
+
+```rust
+use whatsapp_rust::{async_trait, Client, MessageId, ScheduledAcknowledgement, Jid};
+use whatsapp_rust::waproto::whatsapp::Message;
+
+struct ScheduleRecord {
+    chat: Jid,
+    target: MessageId,
+    reveal_key_id: String,
+    reveal_key: [u8; 32],
+    send_at: u64,
+}
+
+#[async_trait]
+trait ScheduleStore {
+    async fn save(&self, record: &ScheduleRecord) -> Result<(), Box<dyn std::error::Error>>;
+}
+
+async fn schedule(
+    client: &Client,
+    store: &dyn ScheduleStore,
+    chat: &Jid,
+    message: Message,
+    send_at: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut prepared = client.scheduled().prepare(chat.clone(), message, send_at)?;
+    let target = prepared.message_ref()?;
+    let record = ScheduleRecord {
+        chat: target.chat().clone(),
+        target: target.id().clone(),
+        reveal_key_id: prepared.reveal_key_id().to_owned(),
+        reveal_key: *prepared.reveal_key().as_bytes(),
+        send_at: prepared.scheduled_at(),
+    };
+    store.save(&record).await?;
+    let published = prepared.publish().await?;
+    match published.acknowledgement {
+        ScheduledAcknowledgement::Accepted => {}
+        ScheduledAcknowledgement::Rejected { .. } => {
+            // A rejected publish leaves the prepared schedule available to retry.
+        }
+        ScheduledAcknowledgement::Indeterminate => {
+            // The send reached the transport without a conclusive server answer.
+            // Reconcile this record before you prepare a replacement.
+        }
+        _ => {}
+    }
+    Ok(())
+}
+```
+
+Publish checks the account feature flags and the time window at publish time, so `prepare` can succeed for a schedule that `publish` then refuses. The window defaults to between 600 and 1,209,600 seconds from now, and server props can change both values. `ScheduledError::OutsideWindow { min, max }` carries the values in effect. Photo and video schedules can also fail with `ScheduledError::MediaDisabled` when the account flag is off.
+
+Read the acknowledgement on `ScheduledSendResult.acknowledgement`, and keep the fallback arm because the enum is non-exhaustive. `Accepted` consumes the prepared schedule, so a second `publish` returns `ScheduledError::AlreadyAttempted`. A pre-write error or a rejected ACK leaves the schedule available to retry. On a group rejection, the retry becomes available only once the rollback confirms, which can trail the rejected result. `Indeterminate` means the send reached the transport without a conclusive server answer. Do not prepare a duplicate on that outcome alone. Reconcile the record first, for example with the scheduled post events described in [scheduled message events](/concepts/events#scheduled-message-events).
+
+Dropping the publish future does not undo a send that already started. Keep the prepared handle until the publish settles or you have reconciled its outcome from your record.
+
+## Unschedule a message
+
+Pass the original own-message reference and the reveal key ID from your record to `unschedule`.
+
+```rust
+use whatsapp_rust::{Client, MessageRef};
+
+async fn unschedule(
+    client: &Client,
+    target: &MessageRef<'_>,
+    reveal_key_id: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let result = client.scheduled().unschedule(target, reveal_key_id).await?;
+    match result.acknowledgement {
+        whatsapp_rust::ScheduledAcknowledgement::Accepted => {
+            // Drop your retained reveal key ID for this record now.
+        }
+        _ => {}
+    }
+    Ok(())
+}
+```
+
+A repeat `unschedule` with the same target and reveal key ID after an accepted acknowledgement returns the first completed result for this account without sending again. That record is bounded in-memory state for the most recent 64 distinct accepted unschedules and dies with the client, so your durable record stays authoritative. Two calls in flight at once both send. A rejected or indeterminate acknowledgement records nothing, so a retry sends again.
+
 ## Raw interoperability
 
 Use the explicitly named `*_raw` methods when integrating stored byte/string keys. Their arguments differ by operation; they do not replace a correctly scoped `MessageRef`. See the source reference for exact signatures. Channel actions use `NewsletterMessageRef`, not `MessageRef`.
@@ -117,7 +204,7 @@ Use the explicitly named `*_raw` methods when integrating stored byte/string key
 The send pipeline derives stanza metadata for polls, events, pins, media and business content. Extra nodes do not bypass validation; a conflicting automatically derived business or DM bot node is rejected. See [business messages](/api/business), [media](/guides/media-handling), [polls](/api/polls), [events](/api/events) and [newsletter actions](/api/newsletter).
 
 ## Source reference
-[Send options, results and routing](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/send/mod.rs) · [Request constructors](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/send/requests.rs) · [Editing](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client/messaging.rs) · [Revokes, pins and keeps](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/send/actions.rs) · [Reactions](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/reaction.rs)
+[Send options, results and routing](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/send/mod.rs) · [Request constructors](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/send/requests.rs) · [Editing](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/client/messaging.rs) · [Revokes, pins and keeps](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/send/actions.rs) · [Reactions](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/reaction.rs)
 
 ## Decrypt-fail suppression
 

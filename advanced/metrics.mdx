@@ -29,10 +29,12 @@ Add `whatsapp-rust` with the `metrics` feature, plus the recorder you want to ex
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { version = "0.8", features = ["metrics"] }
-metrics = "0.24"
-metrics-exporter-prometheus = "0.16"
+whatsapp-rust = { version = "0.9", features = ["metrics"] }
+metrics = "0.25"
+metrics-exporter-prometheus = "0.19"
 ```
+
+Keep your recorder on the same metrics version line as the SDK. In 0.9.0 that line is `metrics` 0.25. Version lines 0.24 and 0.25 are incompatible with each other, even though both start with 0. A recorder built against a different 0.x line installs a second recorder global in the same binary, so the SDK emits into its global while your scrape reads the other one.
 
 For OTLP, swap in `metrics-exporter-opentelemetry` (or any other recorder that implements the `metrics::Recorder` trait).
 

@@ -9,7 +9,7 @@ description: "Protocol Buffers definitions for WhatsApp messages"
 
 ```toml
 [dependencies]
-waproto = "0.8"
+waproto = "0.9"
 ```
 
 ## Structure
@@ -40,7 +40,7 @@ message.conversation = Some("Hello, World!".to_string());
 Sub-message fields use `waproto::protobuf::MessageField<T>`. Construct one with `MessageField::some(..)` and read it with `.as_option()`, `.is_set()`, or `.is_unset()`.
 
 <Note>
-  The SDK provides the same protobuf items through `whatsapp_rust::prelude::*`. In 0.8.0, import protobuf types from `waproto::protobuf` or `whatsapp_rust::protobuf`.
+  The SDK provides the same protobuf items through `whatsapp_rust::prelude::*`. Import protobuf types from `waproto::protobuf` or `whatsapp_rust::protobuf`.
 </Note>
 
 ```rust
@@ -667,7 +667,7 @@ To read lowercase enum names, enable `serde-snake-case` in Cargo.toml.
 
 ```toml
 [dependencies]
-waproto = { version = "0.8", features = ["serde-snake-case"] }
+waproto = { version = "0.9", features = ["serde-snake-case"] }
 ```
 
 ### Default behavior (no feature flags)
@@ -806,7 +806,7 @@ match (&proto_msg.conversation, proto_msg.image_message.as_option(), proto_msg.v
 
 ### Media Downloads
 
-Add `whatsapp-rust = "0.8"` to use the SDK's media client. See [media handling](/guides/media-handling) for download limits and storage examples.
+Add `whatsapp-rust = "0.9"` to use the SDK's media client. See [media handling](/guides/media-handling) for download limits and storage examples.
 
 ```rust
 use whatsapp_rust::Client;
@@ -826,7 +826,7 @@ async fn download_image(
 
 ## WhatsApp Version
 
-The v0.8.0 descriptor comes from WhatsApp Web snapshot `2.3000.1054751086`. See the [v0.8.0 schema pin](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/tools/whatspec-codegen/whatspec.lock.json) and [code generation guide](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/agent_docs/codegen.md).
+The v0.9.0 descriptor comes from WhatsApp Web snapshot `2.3000.1054751086`. See the [v0.9.0 schema pin](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/tools/whatspec-codegen/whatspec.lock.json) and [code generation guide](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/agent_docs/codegen.md).
 
 ## Relationship with wacore
 

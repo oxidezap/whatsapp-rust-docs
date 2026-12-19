@@ -1,6 +1,6 @@
 ---
 title: Business
-description: Business profile operations, catalog and collection browsing, order lookup, and business profile/cover photo management
+description: Business profile operations, catalog and collection browsing, order lookup, business profile/cover photo management, and chat assignments
 ---
 
 The business API lets you read a WhatsApp Business account's profile, browse its product catalog and collections, look up an order's line items, and manage the authenticated account's own business profile and cover photo.
@@ -736,6 +736,34 @@ pub enum BusinessError {
 
 `get_catalog`, `get_collections`, and `get_order` return `BusinessError::Mex` on a failed MEX call and `BusinessError::MalformedResponse` on a structurally-unexpected (but successfully-fetched) response. `update_profile`, `set_cover_photo`, and `remove_cover_photo` return `BusinessError::Request` on a failed IQ, and `update_profile` additionally returns `BusinessError::InvalidUpdate` when client-side validation rejects the delta (see [Validation](#validation)).
 
+## Chat assignments
+
+Use `client.chat_assignments()` on a WhatsApp Business account with agent chat assignment enabled. It reads linked agents, shows which agent a chat belongs to, and assigns or transfers chats. Changes arrive as `DeviceAgentUpdate` and `ChatAssignmentUpdate` events. See [assignment events](/concepts/events#business-agent-and-assignment-events).
+
+Reads reflect the synced `regular` collection only. Treat the result as the synced set, not a complete directory. A session that already synced that collection may need one full sync to load assignments it records for the first time. The separate opened-status action is unsupported and stays independent of assignment.
+
+```rust
+use whatsapp_rust::{Client, Jid};
+
+async fn assignments(client: &Client, chat: &Jid) -> Result<(), Box<dyn std::error::Error>> {
+    for agent in client.chat_assignments().agents().await? {
+        println!("{} {}", agent.id, agent.name);
+    }
+    if let Some(agent) = client.chat_assignments().assigned_agent(chat).await? {
+        println!("assigned to {}", agent.id);
+    }
+    client.chat_assignments().assign_chat(chat, "agent-id").await?;
+    client.chat_assignments().unassign_chat(chat).await?;
+    Ok(())
+}
+```
+
+`BusinessAgent` carries `id`, `name`, `device_id`, `deleted` and `is_me`. `device_id` is `None` when the agent record has no device ID, and zero identifies the primary device. `agents()` includes soft-deleted agents until a hard removal arrives.
+
+`assigned_agent(chat)` returns `None` for an unassigned chat and also while the agent record has not synced yet, so read a `None` result with that ambiguity in mind. `assigned_chats(agent_id)` returns the known agent's chat JIDs in lexical order, and an unknown agent ID returns an empty list. Supply the chat LID when you have it, as with labels. `assign_chat` rejects an empty or whitespace-only agent ID before sending.
+
+Existing backends keep assignments in memory for the client lifetime until they implement the directory methods. See [business assignment directory](/api/store#business-assignment-directory).
+
 ## Not yet supported
 
 - **Product create/edit/delete.** Only reads exist (`get_catalog`, `get_collections`, `get_order`) — there is no product-mutation surface in this crate. WhatsApp Web itself has no such operation to mirror; only third-party clients expose one against the legacy IQ transport.
@@ -800,7 +828,7 @@ See [Contacts API](/api/contacts) for details.
 
 When sending interactive business messages (native-flow buttons for payments, CTAs, catalogs, etc.), the library automatically injects a `<biz>` stanza child node on the outgoing message. This means you can send `InteractiveMessage` with `NativeFlowMessage` content through `send_message` or `send(SendRequest)` without manually constructing business protocol nodes.
 
-Read the [pinned business classification and node builders](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/send/mod.rs) for button-to-flow mappings and envelope-dependent behavior.
+Read the [pinned business classification and node builders](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/send/mod.rs) for button-to-flow mappings and envelope-dependent behavior.
 
 ## See also
 

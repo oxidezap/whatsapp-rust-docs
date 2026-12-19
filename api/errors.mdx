@@ -175,7 +175,7 @@ Rendering changed alongside the `source()` fix: a wrapping variant's `Display` s
 
 `PrimaryDeviceRejected` — added in [PR #1362](https://github.com/oxidezap/whatsapp-rust/pull/1362). The pre-key fetch that establishes sessions ahead of a DM send got back a `406` naming a primary device (device 0), either the recipient's or the sender's own, so nothing was built or sent. This mirrors WA Web's `ensureE2ESessions`, which throws on a named rejection unless every rejected device is a companion (`device != null && device !== DEFAULT_DEVICE_ID`). A companion's `406`, and any non-406 rejection code even on a primary, behave as before: refreshed and skipped, not fatal. The device lists the fetch named are already refreshed by the time this returns, so retry immediately — the retry re-resolves them instead of repeating the same question. This is distinct from `NoRecipientDevice`: that variant means encryption was attempted and failed, or had nothing to attempt, while `PrimaryDeviceRejected` means the fetch that would have supplied key material was refused outright, before encryption started.
 
-[v0.8.0 definition of `SendError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/send/mod.rs)
+[v0.9.0 definition of `SendError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/send/mod.rs)
 
 #### NoRecipientDeviceError
 
@@ -187,75 +187,75 @@ Added in PR #1299, in `wacore::send`. The typed cause carried by `SendError::NoR
 
 Not returned when every one of the sender's *own* devices fails to encrypt in a self chat — that stays on the pre-existing `Internal` catch-all, since it isn't about a recipient at all.
 
-[v0.8.0 definition of `NoRecipientDeviceError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/send/dm.rs)
+[v0.9.0 definition of `NoRecipientDeviceError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/send/dm.rs)
 
 ### GroupError
 
 `DescriptionConflict` (added in PR #1097) is returned by [`Groups::set_description`](/api/groups#set_description) when the `prev` token no longer matches the group's current description — see [`GroupError` in the groups reference](/api/groups#grouperror).
 
-[v0.8.0 definition of `GroupError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/groups.rs)
+[v0.9.0 definition of `GroupError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/groups.rs)
 
 ### BlockingError
 
-[v0.8.0 definition of `BlockingError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/blocking.rs)
+[v0.9.0 definition of `BlockingError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/blocking.rs)
 
 ### BusinessError
 
 `get_catalog`, `get_collections`, and `get_order` go over MEX; `update_profile`, `set_cover_photo`, and `remove_cover_photo` go over IQ. `InvalidUpdate` is client-side validation on `update_profile` — see [`BusinessProfileUpdateError` in the business reference](/api/business#validation) for every rejection reason.
 
-[v0.8.0 definition of `BusinessError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/business.rs)
+[v0.9.0 definition of `BusinessError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/business.rs)
 
 ### AppStateError
 
 Shared by `ChatActions` and `Labels`.
 
-[v0.8.0 definition of `AppStateError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/chat_actions.rs)
+[v0.9.0 definition of `AppStateError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/chat_actions.rs)
 
 ### ChatStateError
 
-[v0.8.0 definition of `ChatStateError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/chatstate.rs)
+[v0.9.0 definition of `ChatStateError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/chatstate.rs)
 
 ### CommunityError
 
-[v0.8.0 definition of `CommunityError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/community.rs)
+[v0.9.0 definition of `CommunityError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/community.rs)
 
 ### ContactError
 
 `Username` is returned by [`Contacts::find_by_username`](/api/contacts#find_by_username) when the given handle can't be turned into a valid username lookup (wrong length, or a username key usync's own validation rejects) — see [`UsernameLookupError` in the contacts reference](/api/contacts#error-handling).
 
-[v0.8.0 definition of `ContactError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/contacts.rs)
+[v0.9.0 definition of `ContactError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/contacts.rs)
 
 ### NewsletterError
 
 `NotFound` is returned by [`Newsletter::get_metadata`](/api/newsletter#get_metadata) when no channel exists behind a well-formed newsletter JID. A malformed server response still returns `InvalidRequest`.
 
-[v0.8.0 definition of `NewsletterError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/newsletter.rs)
+[v0.9.0 definition of `NewsletterError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/newsletter.rs)
 
 ### PollError
 
-[v0.8.0 definition of `PollError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/polls.rs)
+[v0.9.0 definition of `PollError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/polls.rs)
 
 ### ProfileError
 
-[v0.8.0 definition of `ProfileError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/profile.rs)
+[v0.9.0 definition of `ProfileError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/profile.rs)
 
 ### SignalError
 
-[v0.8.0 definition of `SignalError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/signal.rs)
+[v0.9.0 definition of `SignalError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/signal.rs)
 
 ### TcTokenError
 
-[v0.8.0 definition of `TcTokenError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/tctoken.rs)
+[v0.9.0 definition of `TcTokenError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/tctoken.rs)
 
 ### MediaReuploadError
 
 Reupload errors distinguish missing local LID, conflicting requests, phased timeout or waiter closure, and receipt rejection with its optional numeric code and original response. Client and internal causes use `Arc` so coalesced callers retain the same cause. See [reupload errors](/api/media-reupload#error-handling).
 
-[v0.8.0 definition of `MediaReuploadError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/media_reupload.rs)
+[v0.9.0 definition of `MediaReuploadError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/media_reupload.rs)
 
 ### PresenceError
 
-[v0.8.0 definition of `PresenceError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/presence.rs)
+[v0.9.0 definition of `PresenceError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/presence.rs)
 
 ### ConnectError
 
@@ -270,7 +270,7 @@ Reupload errors distinguish missing local LID, conflicting requests, phased time
 
 Added in PR #1100: `ConnectError::is_timeout()` is an exhaustively-matched method that reports `true` for `Timeout` and for a `Handshake(e)` where `e.is_timeout()` (`HandshakeError` gained the same method). Prefer [`ErrorChainExt::is_timeout()`](#error-chain-recovery) unless you specifically hold a `ConnectError` and want to skip the chain walk.
 
-[v0.8.0 definition of `ConnectError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client.rs)
+[v0.9.0 definition of `ConnectError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/client.rs)
 
 #### ConnectStage
 
@@ -278,7 +278,7 @@ The step of the connect flow a `ConnectError::Timeout` refers to:
 
 Both `ConnectError` and `ConnectStage` are re-exported from the crate root (`whatsapp_rust::ConnectError`, `whatsapp_rust::ConnectStage`) and from `whatsapp_rust::prelude`.
 
-[v0.8.0 definition of `ConnectStage`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client.rs)
+[v0.9.0 definition of `ConnectStage`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/client.rs)
 
 ### SignalMaintenanceError
 
@@ -292,7 +292,7 @@ Both `ConnectError` and `ConnectStage` are re-exported from the crate root (`wha
 
 `SignalMaintenanceError` is re-exported from the crate root as `whatsapp_rust::SignalMaintenanceError`. `Signal::*` methods on the [`Signal`](/api/signal) struct are unaffected — `SignalError` already had `Internal`/`Protocol` variants and now converts `SignalMaintenanceError` via `From` (mapping `Signal(e)` to `SignalError::Protocol(e)` and everything else to `SignalError::Internal`).
 
-[v0.8.0 definition of `SignalMaintenanceError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client.rs)
+[v0.9.0 definition of `SignalMaintenanceError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/client.rs)
 
 ### MessageEditError
 
@@ -302,7 +302,7 @@ Both `ConnectError` and `ConnectStage` are re-exported from the crate root (`wha
 
 Both variants mean the peer sent a target message key that cannot be attributed — retrying the same envelope yields the same result. `MessageEditError` is re-exported from the crate root as `whatsapp_rust::MessageEditError`.
 
-[v0.8.0 definition of `MessageEditError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/message_edit.rs)
+[v0.9.0 definition of `MessageEditError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/message_edit.rs)
 
 ### BotMessageError
 
@@ -328,7 +328,7 @@ pub enum BotMessageFailure {
 
 Use `stage()` when you only care whether the envelope, the secret, or the authentication step failed — for metrics or a coarse retry policy — rather than the specific `BotMessageError` variant.
 
-[v0.8.0 definition of `BotMessageError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/bot_message.rs)
+[v0.9.0 definition of `BotMessageError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/bot_message.rs)
 
 ### ClientError (base type)
 
@@ -336,7 +336,7 @@ Use `stage()` when you only care whether the envelope, the secret, or the authen
 `AlreadyConnected` was removed from `ClientError` in PR #1090 — it had no remaining constructor once `Client::connect()` moved to [`ConnectError`](#connecterror). If you matched on `ClientError::AlreadyConnected`, switch to `ConnectError::AlreadyConnected`.
 </Note>
 
-[v0.8.0 definition of `ClientError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client.rs)
+[v0.9.0 definition of `ClientError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/client.rs)
 
 ### IqError (base type)
 
@@ -348,7 +348,7 @@ Added in PR #1100: `wacore::request::IqError` gained public `is_timeout()` (`tru
 
 Added in PR #1257: `ServerError` carries `response: RejectionStanza` — see [`RejectionStanza`](#rejectionstanza) above for the preserved node. Matching with `..` is unaffected by this field. A match that already names all four former fields without `..` needs `..` added (or `response` bound too) — Rust rejects a struct pattern missing a field with `E0027`. Constructing the variant by hand (mainly test fixtures) needs updating the same way.
 
-[v0.8.0 definition of `IqError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/request.rs)
+[v0.9.0 definition of `IqError`](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/request.rs)
 
 ## Handling current errors
 

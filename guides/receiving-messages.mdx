@@ -89,6 +89,10 @@ pub enum Event {
 }
 ```
 
+The same event stream now carries typed variants for scheduled message reveals and posts, shared chat theme changes, business agent assignments and username notifications. Keep a fallback arm when you match `Event`, because the enum is non-exhaustive and these additions arrive beside the message events you already handle.
+
+Scheduled messages need order-independent handling. The sealed message and its reveal event are separate events, and the default delivery mode runs callbacks concurrently, so the reveal callback can run before the message callback finishes storing the sealed copy even when the message event was dispatched first. Dispatch order is not callback execution order. Retain both sides keyed by reveal key ID. Store the sealed message under the ID from `scheduled_message().reveal_key_id()`, and store any reveal that arrives before its envelope under the same ID. When both halves are durable, open the retained copy with the revealed key. See [scheduled message events](/concepts/events#scheduled-message-events) and [schedule a message](/api/send#schedule-a-message).
+
 ## Message Structure
 
 ### MessageInfo
@@ -962,4 +966,4 @@ Use `InboundMessage::message_ref()` for chat actions and `newsletter_ref()` for 
 
 PDO placeholder recovery remains event-only. A later encrypted retry still must complete its durability hook even when the equivalent user event was already dispatched. The retry can promote that recovery to committed state without publishing the same event again. Distinct user payloads in an SKDM-bearing retry retain separate dispatch claims; adding an SKDM envelope does not make their user content identical. Hooks and event consumers still need idempotent `(chat, sender, id)` handling.
 
-[PDO retry and durability regression scenarios](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/message/tests.rs)
+[PDO retry and durability regression scenarios](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/message/tests.rs)

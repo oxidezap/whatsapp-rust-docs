@@ -3,7 +3,7 @@ title: Instalação
 description: Adicione whatsapp-rust ao seu projeto Rust
 ---
 
-Os exemplos usam a [versão v0.8.0 publicada](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.8.0).
+Os exemplos usam a [versão v0.9.0 publicada](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.9.0).
 
 ## Pré-requisitos
 
@@ -18,15 +18,15 @@ Antes de instalar whatsapp-rust, certifique-se de ter:
 
 ## Adicione ao seu projeto
 
-Use a versão [v0.8.0 publicada](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.8.0):
+Use a versão [v0.9.0 publicada](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.9.0):
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = "0.8"
+whatsapp-rust = "0.9"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-O crate principal reexporta o núcleo, os tipos protobuf e os adapters habilitados. Use `whatsapp_rust::prelude::*` nos exemplos de bot. Importe os tipos protobuf de `whatsapp_rust::protobuf` e use `whatsapp_rust::Timestamp` para os horários da API. Ao atualizar da v0.7.0, consulte o [guia de migração](/guides/rust-api-migration).
+O crate principal reexporta o núcleo, os tipos protobuf e os adapters habilitados. Use `whatsapp_rust::prelude::*` nos exemplos de bot. Importe os tipos protobuf de `whatsapp_rust::protobuf` e use `whatsapp_rust::Timestamp` para os horários da API. Ao atualizar da v0.8.0, consulte o [guia de migração](/guides/rust-api-migration). Se você compila com `default-features = false`, os adapters HTTP e WebSocket embutidos não selecionam nenhum provedor criptográfico rustls até você escolher um. Habilite `ring` ou `aws-lc-rs`, ou instale um provedor rustls para todo o processo no seu aplicativo. Builds com features padrão já habilitam `ring` e não precisam de mudança.
 
 ## Feature flags
 
@@ -41,6 +41,8 @@ whatsapp-rust suporta diversas features opcionais:
 | `sqlite-storage` | Backend de armazenamento SQLite (o `SqliteStore` e seu esquema Diesel) | ✅ Sim |
 | `sqlite-storage-bundled` | Compila e vincula estaticamente o SQLite a partir do código-fonte via `libsqlite3-sys/bundled`. Implica `sqlite-storage`. Desabilite quando seu binário já vincula outro SQLite (`libsql-ffi`, `sqlcipher`, amalgamação customizada) para evitar símbolos `sqlite3_*` duplicados no linker | ✅ Sim |
 | `signal` | Manipulação de sinais Unix (desligamento gracioso em SIGTERM/Ctrl+C) | ✅ Sim |
+| `ring` | Seleciona `ring` como provedor criptográfico rustls para o transporte Tokio e o cliente HTTP ureq embutidos. Mantenha esta feature quando desabilitar as features padrão e montar seu próprio conjunto | ✅ Sim |
+| `aws-lc-rs` | Seleciona `aws-lc-rs` como provedor criptográfico rustls para o transporte Tokio e o cliente HTTP ureq embutidos. Tem precedência sobre `ring` quando as duas features estão habilitadas | ❌ Não |
 | `tracing` | Emite spans/eventos `tracing` em connect, send, receive, IQ, app state, pareamento, mídia e fluxos de sessão. Veja [Observabilidade](/advanced/observability) | ❌ Não |
 | `tracing-pii` | Mostra números de telefone crus nos campos do `tracing` em vez do `pn#<token>` redigido. Apenas para depuração local — nunca habilite em produção | ❌ Não |
 | `metrics` | Emite contadores, histogramas e gauges `wa_*` pela fachada [`metrics`](https://docs.rs/metrics). Veja [Métricas](/advanced/metrics) | ❌ Não |
@@ -73,7 +75,7 @@ Para usar o SDK no navegador, desabilite as features padrão e habilite `js` em 
 
 ```toml Cargo.toml
 [dependencies]
-wacore = { version = "0.8", default-features = false, features = ["js"] }
+wacore = { version = "0.9", default-features = false, features = ["js"] }
 ```
 
 O crate `waproto` tem suas próprias feature flags:
@@ -90,7 +92,7 @@ Use apenas `serde-deserialize` para salvar e reler JSON com os nomes originais d
 
 ```toml Cargo.toml
 [dependencies]
-waproto = { version = "0.8", features = ["serde-snake-case"] }
+waproto = { version = "0.9", features = ["serde-snake-case"] }
 ```
 
 O crate `whatsapp-rust-sqlite-storage` tem suas próprias feature flags:
@@ -107,13 +109,14 @@ Para manter o `SqliteStore` e vincular ao seu próprio SQLite, desabilite as fea
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { version = "0.8", default-features = false, features = [
+whatsapp-rust = { version = "0.9", default-features = false, features = [
     "sqlite-storage",
     "tokio-transport",
     "tokio-runtime",
     "tokio-native",
     "ureq-client",
     "signal",
+    "ring",
 ] }
 ```
 
@@ -123,7 +126,7 @@ Se você depende de `whatsapp-rust-sqlite-storage` diretamente, a mesma regra se
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust-sqlite-storage = { version = "0.8", default-features = false }
+whatsapp-rust-sqlite-storage = { version = "0.9", default-features = false }
 ```
 
 <Note>
@@ -142,7 +145,7 @@ O SDK requer Rust 1.95. O repositório usa Rust 1.100.0 nos builds e na CI.
 
 ## Suporte a alvos de 32 bits
 
-O núcleo portátil usa `portable-atomic` para operações de 64 bits quando o alvo precisa de um fallback. O suporte depende dos adapters de runtime, TLS, mídia e armazenamento. Veja os [perfis verificados da v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/agent_docs/support.md).
+O núcleo portátil usa `portable-atomic` para operações de 64 bits quando o alvo precisa de um fallback. O suporte depende dos adapters de runtime, TLS, mídia e armazenamento. Veja os [perfis verificados da v0.9.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/agent_docs/support.md).
 
 ## Exemplo com features personalizadas
 
@@ -150,7 +153,7 @@ Se você quiser usar apenas features específicas:
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { version = "0.8", default-features = false, features = ["sqlite-storage", "tokio-transport"] }
+whatsapp-rust = { version = "0.9", default-features = false, features = ["sqlite-storage", "tokio-transport", "ring"] }
 ```
 
 ## Verifique a instalação

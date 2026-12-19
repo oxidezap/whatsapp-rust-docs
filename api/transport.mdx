@@ -301,7 +301,7 @@ let factory = TokioWebSocketTransportFactory::new()
 ```
 
 <Note>
-Use `default_tls_connector()` to inspect or replicate the default TLS configuration as a starting point before customizing. A connector returned by that function already carries the single-host resumption sizing described [below](#default_tls_connector), even when supplied via `with_connector`. A connector built independently with `Connector::Rustls` — as in the example above — does not get that sizing unless you apply it yourself.
+Use `default_tls_connector()` to inspect or replicate the default TLS configuration as a starting point before customizing. It returns a `Result` now, because selecting a crypto provider can fail. Propagate the error at your call site, or handle it at construction time. A connector returned by that function already carries the single-host resumption sizing described [below](#default_tls_connector), even when supplied via `with_connector`. A connector built independently with `Connector::Rustls`, as in the example above, does not get that sizing unless you apply it yourself.
 </Note>
 
 #### with_origin
@@ -326,10 +326,10 @@ Opens the socket with no `Origin` header at all — this crate's behavior before
 ### default_tls_connector
 
 ```rust
-pub fn default_tls_connector() -> Connector
+pub fn default_tls_connector() -> Result<Connector, TokioTransportError>
 ```
 
-Returns the default TLS connector used by `TokioWebSocketTransportFactory`. Uses rustls with `webpki_roots` for certificate validation and `ring` as the crypto provider.
+Returns the default TLS connector used by `TokioWebSocketTransportFactory`. Uses rustls with `webpki_roots` for certificate validation. The crypto provider comes from a process-wide rustls provider when your application installs one, otherwise from the `ring` or `aws-lc-rs` feature you enable on the transport or SDK crate. With `default-features = false` and neither feature enabled, this call fails instead of picking a provider for you. Default SDK builds enable `ring`, so they need no change. See [installation](/installation#feature-flags).
 
 This is useful as a starting point when you need to inspect or replicate the default TLS configuration before customizing it via `with_connector`.
 
@@ -497,7 +497,7 @@ Enable the `danger-skip-tls-verify` feature to disable certificate verification:
 
 ```toml
 [dependencies]
-whatsapp-rust-tokio-transport = { version = "0.8", features = ["danger-skip-tls-verify"] }
+whatsapp-rust-tokio-transport = { version = "0.9", features = ["danger-skip-tls-verify"] }
 ```
 
 This allows connecting through MITM proxies or self-signed certificates.

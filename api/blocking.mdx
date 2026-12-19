@@ -125,12 +125,14 @@ if client.blocking().is_blocked(&contact).await? {
 pub struct BlocklistEntry {
     pub jid: Jid,
     pub timestamp: Option<u64>,
+    pub username: Option<CompactString>,
 }
 ```
 
 **Fields:**
 - `jid` - The blocked contact's JID
 - `timestamp` - Unix timestamp (seconds since epoch) when the contact was blocked
+- `username` - The blocked account's bare username, without the display-only `@`, when the server names the entry by one
 
 The timestamp may be `None` if the server doesn't provide it.
 
@@ -140,7 +142,7 @@ The timestamp may be `None` if the server doesn't provide it.
 
 All methods return `Result<T, BlockingError>`:
 
-See the [v0.8.0 `BlockingError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/blocking.rs).
+See the [v0.9.0 `BlockingError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/blocking.rs).
 
 **Variants:**
 - `Iq` — Wraps an IQ request failure (timeout, server error, etc.)

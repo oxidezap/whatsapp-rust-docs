@@ -465,7 +465,7 @@ The ceiling does not shrink a single frame that is already too big. The first jo
 
 The whole batch shares the fate of its one `transport.send()` call. A crypto or framing error is detected before any byte reaches the wire. It leaves the write counter untouched. Only the offending job's caller sees the error — every frame already encrypted into the buffer still goes out, because the peer's counters must stay contiguous.
 
-A failed transport write can leave the peer with any portion of the batch. The sender poisons the connection and returns a transport error to each waiter. For a batch with multiple waiters, each `EncryptSendError` uses a private `SharedSendFailure` as its immediate cause. Follow the source chain to reach the shared transport error before downcasting. [Batched error handling in v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/socket/noise_socket.rs#L409-L428)
+A failed transport write can leave the peer with any portion of the batch. The sender poisons the connection and returns a transport error to each waiter. For a batch with multiple waiters, each `EncryptSendError` uses a private `SharedSendFailure` as its immediate cause. Follow the source chain to reach the shared transport error before downcasting. [Batched error handling in v0.9.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/socket/noise_socket.rs#L458-L472)
 
 A batch that coalesces more than one frame logs at debug level (`noise: coalesced {n} frames into one {bytes}-byte write`) — the only externally visible sign that batching happened.
 
@@ -870,7 +870,7 @@ pub(crate) async fn read_messages_loop(
 - A clean close from the server returns `Ok(ReadLoopExit::ServerRecycle(reason))` and allows the driver to reconnect.
 - An unexpected transport failure returns `Err(ReadLoopError::Transport(reason))`. An event channel that closes without reporting a reason returns `Err(ReadLoopError::ChannelClosed)` when the disconnect was unexpected.
 
-See the [v0.8.0 read loop](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client/node_io.rs).
+See the [v0.9.0 read loop](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/client/node_io.rs).
 
 **Key design decisions:**
 
@@ -921,7 +921,7 @@ Because `disconnect()` closes the transport itself and `cleanup_connection_state
 
 ### Connection state tracking
 
-`is_socket_connected()` reads the `CONNECTED` bit from the atomic session status with acquire ordering. This check does not need the Noise socket lock. Teardown clears the bit before draining calls or taking the socket out of the client, and the connection can retire immediately after a read. Use [`wait_for_session_ready()`](/api/client#wait_for_session_ready) to wait for authentication and critical sync. [v0.8.0 connection state](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/client/lifecycle.rs#L2747-L2755)
+`is_socket_connected()` reads the `CONNECTED` bit from the atomic session status with acquire ordering. This check does not need the Noise socket lock. Teardown clears the bit before draining calls or taking the socket out of the client, and the connection can retire immediately after a read. Use [`wait_for_session_ready()`](/api/client#wait_for_session_ready) to wait for authentication and critical sync. [v0.9.0 connection state](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/client/lifecycle.rs#L2894-L2898)
 
 ## Error Handling
 
@@ -957,7 +957,7 @@ pub enum EncryptSendErrorKind {
 
 Unlike an older version of this API, no variant returns buffers for reuse — there is no `into_buffers()` method. This matches the [Send API](#send-api) above: `encrypt_and_send` takes an owned `bytes::Bytes` and gives nothing back on either the success or the error path, so there is nothing for a caller to recover from a failed send.
 
-See the [v0.8.0 error type](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/socket/error.rs).
+See the [v0.9.0 error type](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/socket/error.rs).
 
 ### Send poisoning after a transport failure
 

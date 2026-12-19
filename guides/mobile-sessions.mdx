@@ -9,7 +9,7 @@ description: Configure native companion login, primary registration and linked-d
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "a2a9a92624d30c810aade648af3574cbd6986860", default-features = false, features = ["mobile-core"] }
+whatsapp-rust = { version = "0.9", default-features = false, features = ["mobile-core"] }
 ```
 
 Supply runtime, HTTP, transport and persistence adapters. For native TCP, add `mobile-transport-native` and select its factory explicitly. Browser and embedded hosts supply a bridge or another transport. Changing `ClientProfile` on a Web client does not perform registration or change the persisted account role.
@@ -50,6 +50,14 @@ After durable registration, obtain `registered_account()` and build the session 
 
 For existing credentials, use the typed key-import and persistence APIs, then `RegisteredMobileSession::new` with the matching profile and binding. Select that session through `ClientBuilder::with_mobile_session` with an explicit transport factory.
 
+### Answer a registration consent requirement
+
+A registration result can stop at a consent requirement instead of an OTP prompt. Call `pending_consent()` on the registration client to read the typed requirement the server is waiting on. Reading it sends nothing. It returns `None` outside that stage, and also while recovery is required.
+
+`PendingRegistrationConsent` has three forms. `DateOfBirth` carries a request you answer with a validated birth date. `AppStoreAge` carries a request you answer with app store age evidence from your platform integration. `Unsupported` carries the requirement itself, including parent-or-guardian and unrecognized requirements, and exposes no submission method. You own the user interaction and the truthful platform evidence behind either answer.
+
+Answer the request you received, then submit that answer with `submit_consent`. Each answer stays bound to the registration run and prompt that issued it, so a stale answer from an earlier prompt fails instead of submitting against the current one. The answer itself is not written to the registration checkpoint. Settle any recovery state first, as described below, before you submit. The maintained checks for this flow use synthetic responses, so treat the path as verified against fixtures rather than as live registration proof.
+
 ### Recover interrupted registration
 
 Cancellation or timeout can leave delivery or persistence uncertain. Check `recovery_required()` and call `resume_pending()` to settle the retained operation. Do not issue a replacement while its outcome is unknown. After process restart, a lost HTTP response cannot be recovered or resent automatically. Expose the registered account only after identity and workflow state are durable.
@@ -60,7 +68,7 @@ Cancellation or timeout can leave delivery or persistence uncertain. Check `reco
 
 Select `with_media_http_profile(MobileMediaHttpProfile::...)` before media operations. Supply the exact User-Agent, routes and any intended Origin. Login itself needs no media profile. The SDK does not inherit Web headers or discover a current mobile application version. Voice-note and animated-video routing can differ from their Audio/Video crypto contexts.
 
-Select `with_app_state_policy(MobileAppStatePolicy::...)` explicitly. `SnapshotCompatible` uses the shared snapshot/bootstrap exchange. `AuthoritativeZapo` selects namespace `3`, incremental sync and mutation upload from a missing local collection. It ignores server snapshots and rejects destructive snapshot rebuilds while preserving the primary's local baseline. These are explicit implementation profiles supported by pinned reference evidence; neither is inferred from Android/iOS or advertised as official APK qualification. They do not strengthen server-ACK or local-commit semantics. A primary does not ask device zero to recover its own state through a companion-only peer request.
+Select `with_app_state_policy(MobileAppStatePolicy::...)` explicitly. `SnapshotCompatible` uses the shared snapshot/bootstrap exchange. `AuthoritativeZapo` selects namespace `3`, incremental sync and mutation upload from a missing local collection. It ignores server snapshots and rejects destructive snapshot rebuilds while preserving the primary's local baseline. These are explicit implementation profiles supported by reference evidence in the published crate; neither is inferred from Android/iOS or advertised as official APK qualification. They do not strengthen server-ACK or local-commit semantics. A primary does not ask device zero to recover its own state through a companion-only peer request.
 
 ## Host linked companions
 
@@ -112,8 +120,8 @@ Retain upload descriptors, IDs, hashes and exact payload bindings before dispatc
 
 ## Validate your host
 
-Construct `MobileSessionBinding` with `MobileSessionBinding::new` rather than a public struct literal. Native companion bindings add `companion_installation` and `companion_bootstrap_complete`, so older literals need migration even though old serialized primary bindings still decode through the fields' defaults. Use the companion session's provisioning API to derive its installation binding. Records without a bootstrap checkpoint conservatively retain unfinished work.
+Construct `MobileSessionBinding` with `MobileSessionBinding::new` rather than a public struct literal. The constructor leaves `primary_state` as `None`, so carry an existing binding's `primary_state` into the constructed value and call `validate()` before you persist or use it. A constructed fresh binding does not preserve saved hosting state on its own. Native companion bindings add `companion_installation` and `companion_bootstrap_complete`, so older literals need migration even though old serialized primary bindings still decode through the fields' defaults. Both `MobileSessionBinding` and `StoredMobileRole` are non-exhaustive in 0.9.0, so keep a wildcard arm when you match the stored role. Use the companion session's provisioning API to derive its installation binding. Records without a bootstrap checkpoint conservatively retain unfinished work.
 
-Use the exact-source consumer fixtures as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/a2a9a92624d30c810aade648af3574cbd6986860/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/a2a9a92624d30c810aade648af3574cbd6986860/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/a2a9a92624d30c810aade648af3574cbd6986860/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
+Use the consumer fixtures in the 0.9.0 source as integration references: [mobile API](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/tests/api-consumer/src/mobile.rs), [runtime and storage](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/tests/api-consumer/src/mobile_runtime_fixture.rs), and [workflow tests](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/tests/api-consumer/tests/mobile_workflow.rs). These are synthetic integration evidence, not instructions to register a real account during validation.
 
 Direct SQLite consumers enable its `mobile` feature for initialization/import. Role-binding reads and writes remain available without it so feature-off builds still recognize mobile namespaces. Browser consumers additionally select `js`, disable native defaults and provide their own services. WASM linking alone does not qualify browser execution or an ESP32 build.

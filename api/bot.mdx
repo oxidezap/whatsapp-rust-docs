@@ -941,6 +941,16 @@ The floor of 5 prevents an empty-but-flagged pool and a re-upload loop (the coun
 
 ---
 
+### with_ack_queue_limits
+
+```rust
+pub fn with_ack_queue_limits(self, items: usize, bytes: usize) -> Self
+```
+
+Sizes the deferred transport ACK queue. The defaults are 400 items and 256 KiB. Values below those defaults, and item counts above 65,536, fail the build with an invalid-limits builder error. See [`ClientBuilder::with_ack_queue_limits`](/api/client#with_ack_queue_limits).
+
+---
+
 ## Building and Running
 
 ### build
@@ -953,7 +963,7 @@ Builds the bot with the configured options.
 
 **Errors:**
 
-See the [v0.8.0 `BotBuilderError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/bot.rs).
+See the [v0.9.0 `BotBuilderError` definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/bot.rs).
 
 | Variant | Cause |
 |---------|-------|

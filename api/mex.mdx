@@ -40,6 +40,16 @@ Metadata is private. Read it with `doc()` and `declared_variables()`; `variables
 
 Use `fetch_reachout_timelock`, `fetch_new_chat_message_capping_info`, and `get_username` for the library's parsed contracts. `ReachoutTimelockUpdate` delivers parsed push updates separately from these reads. See [events](/concepts/events#reachouttimelockupdate).
 
+## Username events
+
+The SDK dispatches three username notifications as typed events before their raw MEX twins when a handler is registered for the typed kind. That ordering covers dispatch only, because the default delivery mode can run callbacks concurrently. The raw `Event::MexNotification` dispatch is unchanged in both cases.
+
+- `Event::UsernameSet` for another account's new username.
+- `Event::UsernameDelete` for another account removing its username.
+- `Event::OwnUsernameUpdate` for this account's own username settings. It fires only when the notification names your own LID, and its `info` is `None` when the server left the settings out.
+
+See [username events](/concepts/events#username-events) for the payload fields.
+
 ## Types
 
 ### OwnUsername
@@ -171,7 +181,7 @@ match client.mex().execute(request).await {
 
 ### MexFatalError
 
-`whatsapp_rust::wacore::iq::mex::MexFatalError` retains the operation's `query: &'static str`, numeric `code: i32`, and `message: String`. Use typed matching or source-chain inspection rather than parse its display text. Read the [pinned MEX response parser](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/iq/mex.rs) for fatal selection and parsing.
+`whatsapp_rust::wacore::iq::mex::MexFatalError` retains the operation's `query: &'static str`, numeric `code: i32`, and `message: String`. Use typed matching or source-chain inspection rather than parse its display text. Read the [pinned MEX response parser](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/iq/mex.rs) for fatal selection and parsing.
 
 ## Response handling
 

@@ -234,7 +234,7 @@ Both calls send one mutation per message. There is no batch form on the wire, ma
 
 Label edits, chat assignments, message assignments and sublist changes arrive through the event bus. The first three carry the underlying app-state action. `LabelSublistUpdate` instead carries a typed upsert/removal keyed by `(predefined_id, chat_jid)`; it does not assign the parent label.
 
-The four-event example below targets [v0.8.0](https://github.com/oxidezap/whatsapp-rust/tree/v0.8.0). Use the [migration dependency configuration](/guides/rust-api-migration#select-the-release-and-profile) for it. See [sublist semantics](/concepts/events#labelsublistupdate) for unknown numeric IDs, timestamps, replay and consumer storage.
+The four-event example below targets [v0.9.0](https://github.com/oxidezap/whatsapp-rust/tree/v0.9.0). Use the [migration dependency configuration](/guides/rust-api-migration#select-the-release-and-profile) for it. See [sublist semantics](/concepts/events#labelsublistupdate) for unknown numeric IDs, timestamps, replay and consumer storage.
 
 ```rust
 use whatsapp_rust::wacore::types::events::Event;
@@ -345,6 +345,14 @@ async fn tag_vip_chats(client: &Arc<Client>) -> anyhow::Result<()> {
 - [Events](/concepts/events) — Handle `LabelEditUpdate`, `LabelAssociationUpdate`, `MessageLabelAssociationUpdate`, and `LabelSublistUpdate`
 - [Chat actions](/api/chat-actions) — Archive, pin, mute, star, and other app-state-synced chat operations
 - [State management](/advanced/state-management) — How app state sync works under the hood
+
+## Read all persisted labels
+
+`client.labels().view_all().await?` reads every persisted label definition and chat membership at this device's verified `regular` app-state position. Unlike `view()`, it includes predefined labels, favorites and system lists. Use `ChatLabel::is_custom()` or `list_type_enum()` to narrow the definitions when you need only custom lists. The guarded form, `guard.view_all().await?`, reads through a current connection guard in the same way as `guard.view().await?`.
+
+Both reads report the same readiness through the `sync_state` field on `ChatLabelsView`. Read it as `view.sync_state`. The `is_synced()` and `is_complete_empty()` helpers remain methods. Use `is_synced()` or `is_complete_empty()` to tell a confirmed empty collection from an uninitialized store or an unfinished rebuild. Neither read fetches changes from the server, so a synced view can predate the current connection.
+
+Custom backends support the full read by implementing `AppSyncStore::read_all_chat_labels()`. The default returns an uninitialized view. The built-in backends implement it. See [storage](/api/store#atomic-app-state-and-token-operations).
 
 ## Read or rebuild synchronized chat labels
 

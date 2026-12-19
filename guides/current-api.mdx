@@ -5,7 +5,7 @@ description: Choose supported requests, message references and storage boundarie
 
 ## Select a matching profile
 
-These examples use the [v0.8.0 release](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.8.0). Install it with the features in [installation](/installation). Check your target and feature selection against the [support matrix](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/agent_docs/support.md).
+These examples use the [v0.9.0 release](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.9.0). Install it with the features in [installation](/installation). Check your target and feature selection against the [support matrix](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/agent_docs/support.md).
 
 ## Sends and edits
 
@@ -18,6 +18,8 @@ Pass `EditRequest::new(target, replacement)` to `edit_message`. Encrypted edits 
 Obtain `MessageRef` from `InboundMessage`, `MessageContext` or `SendResult`. For stored addressing, validate `MessageRef::new(chat, MessageId, original_sender, from_me)?`. Group and status references retain the original author. Construction validates shape and does not grant server permissions.
 
 Reactions, revokes, pins, keeps, stars and local message deletion take that reference. Message labels take the reference's chat and typed `MessageId`. Build app-state ranges with `message_range(last, system, [(target, timestamp)])`; the helper accepts typed references directly. Channel actions take `NewsletterMessageRef`: edits and revokes require the client `MessageId`; reactions and poll votes require the observed `ServerMessageId`. An outer `StanzaId` identifies the operation for ACK correlation. These IDs have separate purposes.
+
+Scheduled messages use a separate prepare and publish flow. Persist the prepared schedule data before you publish it, and treat an uncertain publish ACK as an outcome to reconcile rather than as a failure to retry blindly. See [schedule a message](/api/send#schedule-a-message).
 
 ## Waiters, activity, and media
 
@@ -49,6 +51,8 @@ Choose overview, full metadata or routing projections according to the task. Pre
 
 `CreateCommunityOptions::new(name)?` validates the subject; descriptions use `GroupDescription`. `ConfigurationFailed` means creation succeeded before follow-up configuration failed. Resume on `created_jid` rather than create a duplicate. Link/unlink failures are `SubgroupFailure` records; subgroup participant counts are `(Jid, u32)` tuples. See [groups](/api/groups) and [communities](/api/community).
 
+You can share recent group history with members who already joined, and your code supplies the messages. Eligibility comes from current group metadata and account props, not from membership alone. See [share history after join](/api/groups#share-history-after-join).
+
 ## Pictures and status
 
 Use `pictures().lookup(ProfilePictureRequest::new(target, size))` with an explicit contact, group or community target. An `Unchanged` result does not supply a new image, and a 429 remains an operational error with rejection metadata.
@@ -63,6 +67,8 @@ An inbound durability hook commits idempotently by `(chat, sender, message_id)` 
 
 Custom backends must explicitly implement `AppSyncStore::commit_patch` and the two `ProtocolStore` token merges, `touch_tc_token_sender_timestamp` and `store_received_tc_token`. These methods have no sequential defaults. Preserve atomic version/MAC updates and concurrent token fields; batching or flushing alone is insufficient. See [atomic storage operations](/guides/custom-backends#implement-atomic-storage-operations).
 
+The business agent directory methods on `AppSyncStore` are defaulted. A backend that does not implement them keeps chat assignments in memory for the client lifetime. See [business assignment directory](/api/store#business-assignment-directory).
+
 ## SQLite database and account scope
 
 Use `SqliteStore::open` for the default account. Configure resources with `SqliteDatabaseConfig` when opening `SqliteDatabase`. Select with `store(id)`, provision a chosen unused ID with `provision_device`, or allocate with `create_device`. Enumeration, reset and removal belong to the database facade.
@@ -71,7 +77,7 @@ Selection does not create a row. Stop an account's background tasks before reset
 
 ## Migrating existing integrations
 
-Follow the [migration guide](/guides/rust-api-migration) when moving from v0.7.0 to v0.8.0. Installation and reference examples use the published crate. Before upgrading, replace generated protobuf literals and exhaustive patterns, implement bounded conditional pending storage for message durability, and register group notification capture independently when you need it. See [protobuf construction](/api/waproto#usage), [retained plaintext](/advanced/inbound-durability#retained-plaintext-on-current-main), [group capture](/api/groups#durable-notification-capture), and [identity learning](/api/contacts#learning-lid-and-phone-aliases).
+Follow the [migration guide](/guides/rust-api-migration) when moving from v0.8.0 to v0.9.0. Installation and reference examples use the published crate. Before upgrading, select a rustls provider if you disable default features, handle the `Result` from `default_tls_connector()`, convert `PatchList` snapshots, and keep your metrics recorder on the same version line (0.25). See [the migration guide](/guides/rust-api-migration), [retained plaintext](/advanced/inbound-durability#retained-plaintext-on-current-main), [group capture](/api/groups#durable-notification-capture), and [identity learning](/api/contacts#learning-lid-and-phone-aliases).
 
 ## Current host and workflow additions
 

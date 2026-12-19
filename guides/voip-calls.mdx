@@ -19,11 +19,11 @@ Video is **codec-neutral**: you hand the library complete H.264 Annex-B access u
 
 ## Enabling the feature
 
-These examples target v0.8.0. Select the matching feature profile and host dependencies. Availability of an API or a passing compilation check does not establish live interoperability for every codec, call direction, group, relay, video or screen-sharing configuration.
+These examples target v0.9.0. Select the matching feature profile and host dependencies. Availability of an API or a passing compilation check does not establish live interoperability for every codec, call direction, group, relay, video or screen-sharing configuration.
 
 ```toml
 [dependencies]
-whatsapp-rust = { version = "0.8", features = ["voip"] }
+whatsapp-rust = { version = "0.9", features = ["voip"] }
 tokio = { version = "1.53", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -51,6 +51,10 @@ tokio = { version = "1.53", features = ["macros", "rt-multi-thread"] }
 
 <Note>
   [PR #1509](https://github.com/oxidezap/whatsapp-rust/pull/1509) split the media engine from the control plane behind a neutral contract, added the `voip-control` and `voip-engine-wacore` features, and exposed [`ClientBuilder::with_voip_media_backend`](#pluggable-media-backend) so a call can run on a foreign media backend instead of the resident engine. Existing `voip-*` builds behave the same — every codec profile still pulls the resident engine in through the new composition. See [Pluggable media backend](#pluggable-media-backend) below.
+</Note>
+
+<Note>
+  In 0.9.0 the resident engine no longer needs a `Client` as its host. `WacoreVoipMediaBackend::with_host` runs the built-in engine over any `MediaBackendHost`, and the `voip::direct` builders return the same `CallHandle` as the client facade, so the same handle controls apply. See [Run the resident engine over your host](#run-the-resident-engine-over-your-host) and [Reuse direct control with an external session host](#reuse-direct-control-with-an-external-session-host) below.
 </Note>
 
 `voip` is a backward-compatible aggregate for `voip-mlow` + `voip-libopus` + `voip-relay-native` — both codec adapters plus the native relay dialer, linked in. If you only need one codec, exchange codec packets with an external encoder/decoder, or supply your own way onto the media wire, pick narrower features instead:
@@ -729,7 +733,7 @@ The core `CallEngine` lives in `wacore` and is **sans-IO** — it owns no socket
 | Embedded (esp32) | `wacore` with `voip` (+ `voip-mlow` for the bundled codec), sans-IO only, or `whatsapp-rust` with the same feature split as WebAssembly above |
 
 <Note>
-  Building `whatsapp-rust` itself (not just `wacore`) for `wasm32` also needs `default-features = false`: the crate's defaults (`tokio-native`, `sqlite-storage`, `tokio-transport`, `ureq-client`, `signal`) assume a native multi-threaded runtime, SQLite storage, and a native HTTP client, none of which build on `wasm32-unknown-unknown`. `cargo check -p whatsapp-rust --lib --target wasm32-unknown-unknown --no-default-features --features voip-mlow` is exactly the check this PR added to CI — mirror both flags in your own `Cargo.toml`, e.g. `whatsapp-rust = { version = "0.8", default-features = false, features = ["voip-mlow"] }`, and supply your own storage/transport/HTTP implementations in their place.
+  Building `whatsapp-rust` itself (not just `wacore`) for `wasm32` also needs `default-features = false`: the crate's defaults (`tokio-native`, `sqlite-storage`, `tokio-transport`, `ureq-client`, `signal`) assume a native multi-threaded runtime, SQLite storage, and a native HTTP client, none of which build on `wasm32-unknown-unknown`. `cargo check -p whatsapp-rust --lib --target wasm32-unknown-unknown --no-default-features --features voip-mlow` is exactly the check this PR added to CI — mirror both flags in your own `Cargo.toml`, e.g. `whatsapp-rust = { version = "0.9", default-features = false, features = ["voip-mlow"] }`, and supply your own storage/transport/HTTP implementations in their place.
 </Note>
 
 ### Pluggable media backend
@@ -778,6 +782,30 @@ A backend is installed at most once per client. Calling `with_voip_media_backend
 <Note>
   The resident backend (`WacoreVoipMediaBackend`) is the default on any `voip-engine-wacore` build and needs no explicit `with_voip_media_backend` call to be wired in. Every observable of an existing VoIP client is unchanged by the split: the engine is constructed with the same config, driven by the same `run_call`, and events reach `CallHandle::events()` on the same stream. Relay-connect failures still surface as `CallError::Connect` (now via `MediaSetupError::Connect`) and everything else as `CallError::Setup`.
 </Note>
+
+### Run the resident engine over your host
+
+`Client` implements `MediaBackendHost`, and the default backend construction keeps using it. When your application owns its own socket and Signal sessions and places calls through `voip::direct`, build the resident backend over your own host instead with `WacoreVoipMediaBackend::with_host`. The host is a weak reference, so the backend does not keep your host alive.
+
+A `MediaBackendHost` supplies three things: whether the chat connection is up, the call registry the backend reaps sessions from, and the relay transport factory for a relay endpoint. The optional `terminate_after_media_loss` hook defaults to sending nothing, so override it when your host must tell the other side that media died rather than that anyone hung up.
+
+```rust
+use std::sync::Arc;
+use whatsapp_rust::voip_control::wacore_backend::{MediaBackendHost, WacoreVoipMediaBackend};
+
+fn backend(
+    runtime: Arc<dyn whatsapp_rust::wacore::runtime::Runtime>,
+    host: &Arc<dyn MediaBackendHost>,
+) -> WacoreVoipMediaBackend {
+    WacoreVoipMediaBackend::with_host(runtime, Arc::downgrade(host))
+}
+```
+
+Your host decides how relay endpoints get dialed through `relay_transport_factory`. Keep the same split as the client profile. Build with `voip-relay-native` only where the native dialer compiles, and supply your own factory everywhere else. Compilation on a target does not prove live interoperability for your codec, direction, group or relay profile, so qualify the profile you ship separately.
+
+### Supply a host audio codec factory
+
+Call `with_audio_codec_factory` on the backend to decode and encode standard Opus with your own factory in place of the built-in libopus adapter. Use it on platforms where libopus does not build. Without a codec for standard Opus, a peer sending that profile stays silent and the engine reports `AudioSilent` with `NoDecoderForNegotiatedCodec`. Each call takes a codec from the factory for the direct path, and one more per group participant as that participant is first heard, because each codec carries per-stream state.
 
 ### Custom relay transport
 
@@ -919,6 +947,8 @@ while let Ok(event) = events.recv().await {
 
 Peer video observations use `PeerVideoStateChanged`, carrying `source`, `call_creator`, `state`, optional `orientation`, and optional `upgrade_token`. Consume them from the owning call handle. The upgrade token binds an actionable request to its call generation; a sibling device's observation does not establish one global peer state.
 
+Peer microphone changes use `CallEvent::PeerMuteChanged { participant, muted }`. The peer of a direct call, or one participant of a group call, announces its microphone state, and only authenticated senders raise the event. Read this event off the owning call handle to show who is muted. It reports the peer announcement, not a local `set_muted` call on your own handle.
+
 Group-call invitation join keeps the invited call's ownership and participant ID continuity. Relay updates and committed admission changes apply independently; an unchanged roster does not suppress a required relay update. State is generation-scoped, so a superseded call cannot attach to a replacement.
 
 ## MLOW activity
@@ -959,7 +989,9 @@ Every candidate dial and reconnect goes through the installed dialer. A refusal 
 
 ## Reuse direct control with an external session host
 
-`whatsapp_rust::voip::direct` exposes `DirectCallHost`, `DirectCallState`, `DirectCallKeys`, `call_pcm`, `accept_pcm`, `ingest`, `terminate` and `disconnect`. The host owns its existing connection, live Signal ratchets, key-store transactions and response correlation. Register an ACK waiter before sending and remove it when its future drops. Share one state between outgoing control and inbound signaling.
+`whatsapp_rust::voip::direct` exposes `DirectCallHost`, `DirectCallState`, `DirectCallKeys`, `call`, `accept`, `call_pcm`, `accept_pcm`, `group_call`, `group_call_by_id`, `call_link`, `create_call_link`, `preview_call_link`, `preaccept_group_invite`, `accept_group_invite`, `reject`, `ingest`, `observe_response`, `terminate` and `disconnect`. The host owns its existing connection, live Signal ratchets, key-store transactions and response correlation. Register an ACK waiter before sending and remove it when its future drops. Share one state between outgoing control and inbound signaling.
+
+In 0.9.0 the direct builders cover the same call features as the client facade. They return the same `CallHandle`, so group state, waiting room controls, reactions, hand raising and screen sharing work through the handle exactly as they do on a client call. Group builders need a host that returns `Some` from `as_group_host()`. The default returns `None`, so existing 1:1-only hosts keep compiling unchanged, while group stanzas are refused and group builders fail for those hosts. Pair the direct host with the resident backend through `WacoreVoipMediaBackend::with_host` when you want the built-in engine under your own session host. See [Run the resident engine over your host](#run-the-resident-engine-over-your-host).
 
 Use the same bounded media backend and generation-fenced cleanup. Synchronous `disconnect` releases local control state without sending stale signaling on another connection. This API does not create or qualify an authenticated WhatsApp session for your host.
 
