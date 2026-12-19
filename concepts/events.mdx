@@ -3801,7 +3801,7 @@ Duplicates are possible because the SDK cannot tell whether handling of a first 
 
 `Event::ScheduledMessagePosted` reports the outcome of publishing an outgoing scheduled message. It carries `reveal_key_id` and a server `status` string. Unknown status values stay verbatim, and `was_posted()` returns `true` only for the status `SUCCESS`. Duplicates are possible, and a later event for the same reveal key ID can carry a different status. Treat a changed status as new information, not a duplicate. Deduplicate on `reveal_key_id` plus status after you durably record the outcome. Match this event to your schedule record by reveal key ID when you reconcile an uncertain publish acknowledgement. See [schedule a message](/api/send#schedule-a-message).
 
-Both typed events arrive before their raw `Event::MexNotification` twins when a handler is registered for the typed kind. Raw MEX dispatch stays unchanged.
+The SDK dispatches both typed events before their raw `Event::MexNotification` twins when a handler is registered for the typed kind. That is dispatch order only. The default delivery mode can run their callbacks concurrently, so a raw callback can start or finish before the typed callback. For callback order between the two, use `EventDelivery::Ordered` on one adapter that receives both kinds. Raw MEX dispatch stays unchanged.
 
 ## Chat theme updates
 
@@ -3819,7 +3819,7 @@ The SDK keeps no theme state of its own. Applying the theme, ordering competing 
 
 Message envelopes and blocklist entries can now carry the sender username. Read it with `info.sender_username()` on an inbound message, and with `info.recipient_username()` for the peer on your own one-to-one message synced from another device. Each value is the bare handle without the display-only `@`, and `None` means the envelope carried no username.
 
-Three MEX notifications also arrive as typed events before their raw `Event::MexNotification` twins. Register interest in the typed kind to receive the parsed event. Raw dispatch stays unchanged when you do not, and stays unchanged alongside the typed event when you do.
+Three MEX notifications also dispatch as typed events before their raw `Event::MexNotification` twins. Register interest in the typed kind to receive the parsed event. As above, that ordering covers dispatch only, because the default delivery mode can run callbacks concurrently. Use `EventDelivery::Ordered` on one adapter that receives both kinds when callback order matters. Raw dispatch stays unchanged when you do not register, and stays unchanged alongside the typed event when you do.
 
 - `Event::UsernameSet` carries the account `lid`, the new bare `username`, and optional `from`, `stanza_id` and `offline` fields.
 - `Event::UsernameDelete` carries the account `lid`, an optional server-supplied `display_name`, and the same optional source fields.

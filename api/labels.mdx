@@ -350,7 +350,7 @@ async fn tag_vip_chats(client: &Arc<Client>) -> anyhow::Result<()> {
 
 `client.labels().view_all().await?` reads every persisted label definition and chat membership at this device's verified `regular` app-state position. Unlike `view()`, it includes predefined labels, favorites and system lists. Use `ChatLabel::is_custom()` or `list_type_enum()` to narrow the definitions when you need only custom lists. The guarded form, `guard.view_all().await?`, reads through a current connection guard in the same way as `guard.view().await?`.
 
-Both reads report the same readiness through `ChatLabelsView::sync_state()`. Use `is_synced()` or `is_complete_empty()` to tell a confirmed empty collection from an uninitialized store or an unfinished rebuild. Neither read fetches changes from the server, so a synced view can predate the current connection.
+Both reads report the same readiness through the `sync_state` field on `ChatLabelsView`. Read it as `view.sync_state`. The `is_synced()` and `is_complete_empty()` helpers remain methods. Use `is_synced()` or `is_complete_empty()` to tell a confirmed empty collection from an uninitialized store or an unfinished rebuild. Neither read fetches changes from the server, so a synced view can predate the current connection.
 
 Custom backends support the full read by implementing `AppSyncStore::read_all_chat_labels()`. The default returns an uninitialized view. The built-in backends implement it. See [storage](/api/store#atomic-app-state-and-token-operations).
 

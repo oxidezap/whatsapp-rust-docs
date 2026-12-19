@@ -105,7 +105,7 @@ See [media handling](/guides/media-handling) and the pinned core helper for exac
 
 ## Schedule a message for later
 
-Use `client.scheduled().prepare(...)` for a text, photo or video message in a DM or group, persist the record it returns in your own store, and only then publish it. `publish()` reports an acknowledgement, and an uncertain outcome needs reconciliation from your record before you prepare a replacement. Unschedule with the original own-message reference and the reveal key ID from your record. See [schedule a message](/api/send#schedule-a-message) for the acknowledgement handling and the time window.
+Use `client.scheduled().prepare(...)` for a text, photo or video message in a DM or group. `prepare` returns a `PreparedScheduledMessage`, which is an in-memory handle for this process and not a durable record. Extract the message reference, the reveal key ID, the reveal key bytes and the scheduled time from that handle into your own record, and save that record through your store before you publish. If saving fails, return the error without publishing. `publish()` then reports an acknowledgement, and an uncertain outcome needs reconciliation from your saved record before you prepare a replacement. Unschedule with the original own-message reference and the reveal key ID from your record. See [schedule a message](/api/send#schedule-a-message) for the store-first flow, the acknowledgement handling and the time window.
 
 ## Quoted replies
 

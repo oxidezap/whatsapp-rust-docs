@@ -56,6 +56,8 @@ Call `version()` and `record_count()` on the snapshot for metadata. Match on `Pa
 
 Two mobile types used behind the experimental `mobile-core` feature changed shape. `MobileSessionBinding` gained fields for native companion state, and both `MobileSessionBinding` and `StoredMobileRole` are now non-exhaustive. Drop downstream struct literals in favor of the constructors and defaults the mobile API already exposes. Keep a wildcard arm when you match the stored role. See [mobile sessions](/guides/mobile-sessions#select-a-mobile-profile).
 
+`MobileSessionBinding::new` initializes `primary_state` to `None`. When you replace a struct literal with the constructor for an existing binding, carry the existing `primary_state` into the constructed binding first, then call `validate()` before you persist or use it. A fresh binding from the constructor does not preserve saved hosting state by itself, so do not mistake it for a restored binding. Restoring an existing binding must preserve that journal, its account epoch and its spent key indexes. See [validate your host](/guides/mobile-sessions#validate-your-host).
+
 ## Preserve optional label action times
 
 `LabelEditUpdate`, `LabelAssociationUpdate`, `MessageLabelAssociationUpdate` and `LabelSublistUpdate` expose `action_timestamp: Option<Timestamp>`. An absent or unrepresentable value becomes `None`, and explicit zero becomes `Some` of the Unix epoch. The legacy label events retain their `timestamp` fallbacks. `LabelSublistUpdate` has no fallback timestamp field, so preserve its optional action time and `from_full_sync` directly.
@@ -98,7 +100,7 @@ These additions need no migration step unless you adopt them.
 - [Shared chat themes](/api/chat-actions#shared-chat-theme) for DMs and groups, including a custom uploaded wallpaper in one call.
 - [Full history on demand](/api/client#request_full_history_sync) and [post-join group history sharing](/api/groups#share-history-after-join), where your code supplies the messages and the SDK checks current eligibility.
 - [Receipt visibility](/api/receipt#receiptvisibility) per call, and `PinDuration::Always` for pins that stay until someone unpins them.
-- Typed [username events](/concepts/events#username-events) delivered before their raw MEX twins, while raw `Event::MexNotification` dispatch stays unchanged.
+- Typed [username events](/concepts/events#username-events) dispatched before their raw MEX twins, while raw `Event::MexNotification` dispatch stays unchanged.
 - [All persisted labels](/api/labels#read-all-persisted-labels) through `view_all()`, alongside the custom-only `view()`.
 
 ## Validate the upgrade

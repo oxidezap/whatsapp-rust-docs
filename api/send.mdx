@@ -108,12 +108,12 @@ async fn act(client: &Client, target: &MessageRef<'_>) -> Result<(), Box<dyn std
 
 ## Schedule a message
 
-Use `client.scheduled().prepare(chat, message, send_at)` to seal a text, photo or video message for a direct or group chat. `send_at` is a Unix timestamp in seconds. Preparation reserves the message ID and returns a `PreparedScheduledMessage`. It sends nothing.
+Use `client.scheduled().prepare(chat, message, send_at)` to seal a text, photo or video message for a direct or group chat. `send_at` is a Unix timestamp in seconds. Preparation reserves the message ID and returns a `PreparedScheduledMessage`. That return value is an in-memory handle for this process, not a durable record. It sends nothing.
 
-Persist your schedule record before you publish. The SDK does not store a prepared schedule for you. Keep at least the message reference, the reveal key ID and the reveal key bytes together, and protect the reveal key as secret account data. Do not publish until that record is durable, because an uncertain publish outcome leaves you to reconcile from your record.
+Pass your own durable store into the flow below. Extract the message reference, the reveal key ID and the reveal key bytes from the prepared handle into your record, and save that record through your store before you publish. Your store must keep its own durable copy before it returns `Ok`. If saving fails, the flow returns that error and never calls `publish`. The SDK does not store a prepared schedule for you, so an uncertain publish outcome leaves you to reconcile from the record your store kept. Protect the reveal key as secret account data and do not log the record.
 
 ```rust
-use whatsapp_rust::{Client, MessageId, ScheduledAcknowledgement, Jid};
+use whatsapp_rust::{async_trait, Client, MessageId, ScheduledAcknowledgement, Jid};
 use whatsapp_rust::waproto::whatsapp::Message;
 
 struct ScheduleRecord {
@@ -124,13 +124,14 @@ struct ScheduleRecord {
     send_at: u64,
 }
 
-async fn persist_schedule(record: &ScheduleRecord) -> Result<(), Box<dyn std::error::Error>> {
-    let _ = record;
-    Ok(())
+#[async_trait]
+trait ScheduleStore {
+    async fn save(&self, record: &ScheduleRecord) -> Result<(), Box<dyn std::error::Error>>;
 }
 
 async fn schedule(
     client: &Client,
+    store: &dyn ScheduleStore,
     chat: &Jid,
     message: Message,
     send_at: u64,
@@ -144,7 +145,7 @@ async fn schedule(
         reveal_key: *prepared.reveal_key().as_bytes(),
         send_at: prepared.scheduled_at(),
     };
-    persist_schedule(&record).await?;
+    store.save(&record).await?;
     let published = prepared.publish().await?;
     match published.acknowledgement {
         ScheduledAcknowledgement::Accepted => {}

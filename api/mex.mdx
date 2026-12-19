@@ -42,7 +42,7 @@ Use `fetch_reachout_timelock`, `fetch_new_chat_message_capping_info`, and `get_u
 
 ## Username events
 
-Three username notifications arrive as typed events before their raw MEX twins when a handler is registered for the typed kind. The raw `Event::MexNotification` dispatch is unchanged in both cases.
+The SDK dispatches three username notifications as typed events before their raw MEX twins when a handler is registered for the typed kind. That ordering covers dispatch only, because the default delivery mode can run callbacks concurrently. The raw `Event::MexNotification` dispatch is unchanged in both cases.
 
 - `Event::UsernameSet` for another account's new username.
 - `Event::UsernameDelete` for another account removing its username.
