@@ -304,6 +304,8 @@ pub fn with_agent(agent: ureq::Agent) -> Self
 
 Creates a client with a pre-configured `ureq::Agent`. This lets you configure proxy support, custom TLS, timeouts, or any other agent-level settings externally.
 
+A custom agent retains its own TLS policy. Configure its crypto provider explicitly, install a process-wide rustls provider, or start from [`UreqHttpClient::tls_config_builder()`](#tls_config_builder) so the settings match the bundled adapter. With `default-features = false` and neither `ring` nor `aws-lc-rs` enabled, HTTPS on the bundled adapters has no provider until you supply one. Default SDK builds enable `ring`.
+
 This is the primary extension point for customizing HTTP behavior — for example, routing media uploads and downloads through a proxy, or using custom CA certificates.
 
 **Parameters:**
@@ -323,6 +325,14 @@ let client = UreqHttpClient::with_agent(agent);
 ```
 
 See [custom backends — proxy and custom TLS](/guides/custom-backends#proxy-and-custom-tls) for a complete guide.
+
+#### tls_config_builder
+
+```rust
+pub fn tls_config_builder() -> TlsConfigBuilder
+```
+
+Start from the SDK TLS settings when you build a custom agent. An application-installed rustls provider takes precedence, then `aws-lc-rs`, then `ring`. With neither provider feature enabled and no process-wide provider, HTTPS requires a provider you supply yourself.
 
 ### The version fetch does not pool a connection
 
@@ -445,7 +455,7 @@ println!("Downloaded {} bytes", file_data.len());
 
 ### Internal Implementation
 
-The bundled ureq adapter keeps an agent for connection reuse. Its streaming methods run in a blocking context. Inspect the [v0.8.0 implementation](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/http_clients/ureq-client/src/lib.rs) for request conversion, body limits and the distinction between timeouts and status responses.
+The bundled ureq adapter keeps an agent for connection reuse. Its streaming methods run in a blocking context. Inspect the [v0.9.0 implementation](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/http_clients/ureq-client/src/lib.rs) for request conversion, body limits and the distinction between timeouts and status responses.
 
 ## Implementing custom HTTP clients
 

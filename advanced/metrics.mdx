@@ -29,10 +29,12 @@ Add `whatsapp-rust` with the `metrics` feature, plus the recorder you want to ex
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { version = "0.8", features = ["metrics"] }
-metrics = "0.24"
-metrics-exporter-prometheus = "0.16"
+whatsapp-rust = { version = "0.9", features = ["metrics"] }
+metrics = "0.25"
+metrics-exporter-prometheus = "0.19"
 ```
+
+Keep your recorder on the same `metrics` major as the SDK. In 0.9.0 the SDK uses `metrics` 0.25. A recorder built against a different major installs a separate global, and your counters go nowhere.
 
 For OTLP, swap in `metrics-exporter-opentelemetry` (or any other recorder that implements the `metrics::Recorder` trait).
 

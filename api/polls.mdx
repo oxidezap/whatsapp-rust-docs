@@ -4,7 +4,7 @@ description: Create polls and quizzes, vote and decrypt with a borrowed creation
 ---
 
 <Note>
-These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
+These examples target [whatsapp-rust 0.9.0](https://docs.rs/whatsapp-rust/0.9.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Create and vote
@@ -59,4 +59,4 @@ Read `send_result()`, `creator()` and `secret()` or move them with `into_parts()
 `aggregate_votes` hashes the named options, decrypts incoming updates and counts the latest selection per voter. Check its source signature when adapting a custom history pipeline. Missing or malformed parent secrets must not be silently padded or truncated; see [MsgSecretStore](/api/store#msgsecretstore).
 
 ## Source reference
-[Poll facade, errors and aggregation](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/polls.rs) · [Creation results and borrowed references](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/creation.rs) · [Core encryption primitives](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/poll.rs)
+[Poll facade, errors and aggregation](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/polls.rs) · [Creation results and borrowed references](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/creation.rs) · [Core encryption primitives](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/poll.rs)

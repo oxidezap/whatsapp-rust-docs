@@ -43,6 +43,34 @@ let client = Client::builder()
 
 `ClientOptions` is extensible. Start with `Default` and assign fields; do not construct a literal. It shares version, cache, history-sync, AB props, presence, Noise verification, prekey, resend, and saver policy across builders. `with_options` on Client and `with_client_options` on Bot replace the entire configuration, including saver policy. Later individual setters override that value. Dependencies and callbacks remain separate.
 
+### with_pq_signal_policy
+
+Classic 1:1 sessions are the default. `PqSignalPolicy::Disabled` uploads no additional prekey material and creates no post-quantum sessions. Set `PqSignalPolicy::FollowServer` to let the server A/B props decide whether post-quantum 1:1 sessions run.
+
+```rust
+use whatsapp_rust::{ClientBuilder, PqSignalPolicy};
+
+pub fn configure(builder: ClientBuilder) -> ClientBuilder {
+    builder.with_pq_signal_policy(PqSignalPolicy::FollowServer)
+}
+```
+
+This needs a backend that stores the additional prekey material. The bundled SQLite and in-memory stores implement it. A custom backend that does not implement the new methods reports `supports_kyber_prekeys() == false` and simply never negotiates post-quantum sessions. Older stored sessions keep working under either policy. The post-quantum connection handshake variants in 0.9.0 are not live proven yet, so do not treat the opt-in as a live interoperability guarantee. See [storage](/api/store#backend).
+
+`BotBuilder` has no dedicated setter for this policy. Bot hosts set `pq_signal_policy` on `ClientOptions` and pass those options with `with_client_options`.
+
+### with_ack_queue_limits
+
+Size the deferred transport ACK queue from the builders with `with_ack_queue_limits(items, bytes)`. `BotBuilder` exposes the same setter. The defaults are 400 items and 256 KiB. The builder rejects values below those defaults and item counts above 65,536 with `ClientBuilderError::InvalidAckQueueLimits`, which preserves the offline pacing guarantee from 0.8.0.
+
+```rust
+use whatsapp_rust::ClientBuilder;
+
+pub fn configure(builder: ClientBuilder) -> ClientBuilder {
+    builder.with_ack_queue_limits(400, 256 * 1024)
+}
+```
+
 ## Connection Management
 
 
@@ -1004,6 +1032,30 @@ Executes a typed USync ("user sync") query directly — the same protocol engine
 
 See [USync API](/api/usync) for the full `UsyncQuery`/`UsyncResponse` model and examples.
 
+### scheduled
+
+```rust
+pub fn scheduled(&self) -> Scheduled<'_>
+```
+
+Access scheduled message operations for a DM or group. `prepare` seals a text, photo or video message and returns the schedule to publish later. `unschedule` cancels a published schedule from its original own-message reference and reveal key ID. See [schedule a message](/api/send#schedule-a-message).
+
+### chat_themes
+
+```rust
+pub fn chat_themes(&self) -> ChatThemes<'_>
+```
+
+Access shared chat theme operations for a DM or group. `set` applies a theme everyone sees, `clear` removes it, and `set_custom_image` uploads a wallpaper and applies it in one call. See [shared chat theme](/api/chat-actions#shared-chat-theme).
+
+### chat_assignments
+
+```rust
+pub fn chat_assignments(&self) -> ChatAssignments<'_>
+```
+
+Access WhatsApp Business agent and chat assignment reads and writes. Reads reflect the synced `regular` collection only. See [chat assignments](/api/business#chat-assignments).
+
 ---
 
 
@@ -1608,6 +1660,33 @@ Fire-and-forget: the primary's reply arrives later as an ordinary peer message a
   App-state collection name (e.g. `"regular"`, `"regular_low"`). Refused with an `Err` for `"critical_block"` (never recovered this way — rebuilding the block list from a possibly-behind primary risks messaging someone who was blocked) and for any name this client doesn't recognize. Also refused when the account has the `enable_peer_snapshot_recovery` ab-prop explicitly turned off.
 </ParamField>
 
+### request_full_history_sync
+
+```rust
+pub async fn request_full_history_sync(
+    self: &Arc<Self>,
+    history_from_timestamp: Option<u64>,
+    history_duration_days: Option<u32>,
+) -> Result<MessageId, PdoError>
+```
+
+Ask the primary phone for a full history sync on demand, instead of only receiving one after pairing. The request carries your optional start timestamp in Unix seconds and duration in days, and uses the `HistorySyncConfig` your device already carries.
+
+```rust
+use std::sync::Arc;
+use whatsapp_rust::Client;
+
+async fn request_history(client: &Arc<Client>) -> Result<(), Box<dyn std::error::Error>> {
+    let request_id = client.request_full_history_sync(None, Some(30)).await?;
+    println!("requested {}", request_id.as_str());
+    Ok(())
+}
+```
+
+An `Ok` result returns the request ID after the request stanza sends. It does not mean the history arrived, or that the phone agreed to serve it. The primary decides whether it can serve the request. It can answer with `Event::FullHistorySyncOnDemandResponse`, which echoes the request ID and carries an optional `response_code`, and it sends any shared history as ordinary `Event::HistorySync` chunks. A missing response code means the answer carried no code this client knows, so do not treat `None` as a success signal. Completion follows the chunks themselves, under the same [history sync admission](/advanced/history-sync-admission) rules as pairing-time history.
+
+Use `request_full_history_sync_with_id` with a caller-supplied ID when the answer must correlate even if it arrives before the send completes. Generate the ID with `generate_message_id()` and record it before you await the request.
+
 ### resync_app_state
 
 Ask the server to re-sync one or more app-state collections. Every other app-state sync in the client is raised by the server (bootstrap, `server_sync` notifications, dirty bits). This is the escape hatch a consumer raises itself when its own mirror of chat metadata (mutes, pins, archives, contacts, labels, locks) has drifted from the server's copy.
@@ -1999,7 +2078,7 @@ pub fn add_stanza_interceptor(
 
 Register an interceptor that sees eligible decoded stanzas before built-in handling, and may take them. This is the seam for acting on a stanza this client does not model — `StanzaRouter::register` panics on a duplicate tag, so even an existing tag can't be handled differently any other way — instead of watching it get nacked.
 
-On [v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/types/group_notification_durability.rs), an optional `GroupNotificationDurabilityHook` runs before interceptors for `notification type="w:gp2"` with a valid `from` JID. Failed or canceled capture prevents that stanza from reaching an interceptor and withholds its effects and ACK. A successful capture admits interception only while the connection remains active. RawNode diagnostic observers can run before capture. See [group notification capture](/api/groups#durable-notification-capture).
+On [v0.9.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/types/group_notification_durability.rs), an optional `GroupNotificationDurabilityHook` runs before interceptors for `notification type="w:gp2"` with a valid `from` JID. Failed or canceled capture prevents that stanza from reaching an interceptor and withholds its effects and ACK. A successful capture admits interception only while the connection remains active. RawNode diagnostic observers can run before capture. See [group notification capture](/api/groups#durable-notification-capture).
 
 <ParamField path="interceptor" type="Arc<dyn StanzaInterceptor>" required>
   The interceptor to register. A plain closure of type `Fn(&OwnedNodeRef) -> Interception` implements `StanzaInterceptor` too, so `client.add_stanza_interceptor(Arc::new(|node: &OwnedNodeRef| { .. }))` works without a named type.
@@ -2454,7 +2533,7 @@ Entry counts plus estimated retained heap bytes for the client's internal collec
 | `resend_rate_limiter_chats` | `u64` | Chats tracked by the per-chat resend rate limiter (count only) |
 | `session_recreate_history` | `u64` | Peers whose Signal session was recently recreated, keyed to rate-limit the next recreate (count only) ([#1235](https://github.com/oxidezap/whatsapp-rust/pull/1235)) |
 | `skdm_warm_memo` | `u64` | Groups whose sender-key distribution is memoised as already warm (count only) ([#1235](https://github.com/oxidezap/whatsapp-rust/pull/1235)) |
-| `transport_ack_queue` | `usize` | Deferred encoded ACKs, bounded by 256 items and a 256 KiB retained-byte budget. Payload nodes are not retained. |
+| `transport_ack_queue` | `usize` | Deferred encoded ACKs, bounded by the configured ACK queue limits (400 items and a 256 KiB retained-byte budget by default, see [`with_ack_queue_limits`](#with_ack_queue_limits)). Payload nodes are not retained. |
 | `delivery_receipt_queue` | `usize` | Delivery receipts pending for their worker, controlled by drain/lifecycle admission. |
 | `response_waiters` | `usize` | Active IQ response waiters |
 | `node_waiters` | `usize` | Active node waiters |

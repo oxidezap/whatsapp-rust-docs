@@ -370,7 +370,7 @@ The 403 variant was renamed `MainDeviceGone` → `AccountLocked` in v0.6 to matc
 
 **Emitted:** When the account is temporarily banned.
 
-In the SDK source below, `serialize_duration` writes `expire` as `[seconds, nanoseconds]`. The JSON value for a 60-second ban is `[60, 0]`. [v0.8.0 event definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/types/events.rs#L1951-L1962)
+In the SDK source below, `serialize_duration` writes `expire` as `[seconds, nanoseconds]`. The JSON value for a 60-second ban is `[60, 0]`. [v0.9.0 event definition](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/types/events.rs#L2259-L2278)
 
 ```rust
 #[derive(Debug, Clone, Serialize, bon::Builder)]
@@ -2307,6 +2307,7 @@ Distinct from `LabelAssociationUpdate` above — that event is a whole-chat asso
 pub struct QuickReplyUpdate {
     pub id: String,
     pub timestamp: Timestamp,
+    pub action_timestamp: Option<Timestamp>,
     pub action: Box<wa::sync_action_value::QuickReplyAction>,
     pub from_full_sync: bool,
 }
@@ -2314,7 +2315,8 @@ pub struct QuickReplyUpdate {
 
 **Fields:**
 - `id` — Stable quick reply identifier
-- `timestamp` — When the change occurred
+- `timestamp`: The carried action time when present and representable, otherwise the local dispatch time
+- `action_timestamp`: The carried action time without a fallback. `None` when absent or out of range, and `Some` of the epoch for an explicit zero
 - `action.shortcut` — The `/`-typed trigger text
 - `action.message` — The expanded message text
 - `action.deleted` — `Some(true)` when the quick reply was deleted
@@ -2345,6 +2347,7 @@ Deletion is the same mutation with `action.deleted == Some(true)`, not a syncd `
 pub struct FavoriteStickerUpdate {
     pub filehash: String,
     pub timestamp: Timestamp,
+    pub action_timestamp: Option<Timestamp>,
     pub action: Box<wa::sync_action_value::StickerAction>,
     pub from_full_sync: bool,
 }
@@ -2352,7 +2355,8 @@ pub struct FavoriteStickerUpdate {
 
 **Fields:**
 - `filehash` — Base64 SHA-256 of the decrypted sticker file. Serves as the sticker's stable identity across devices.
-- `timestamp` — When the change occurred on the originating device.
+- `timestamp`: The carried action time when present and representable, otherwise the local dispatch time.
+- `action_timestamp`: The carried action time without a fallback. `None` when absent or out of range, and `Some` of the epoch for an explicit zero.
 - `action.is_favorite` — `Some(true)` for a favorite, `Some(false)` for an unfavorite. Always present; the event is skipped as malformed when it is absent.
 - `action.direct_path`, `action.media_key`, `action.file_enc_sha256`, `action.mimetype`, `action.width`, `action.height` — Media handles for downloading a newly favorited sticker.
 - `from_full_sync` — `true` while replaying the initial app state full sync.
@@ -2382,6 +2386,7 @@ Unfavoriting is the same `Set` mutation with `action.is_favorite == Some(false)`
 pub struct RemoveRecentStickerUpdate {
     pub filehash: String,
     pub timestamp: Timestamp,
+    pub action_timestamp: Option<Timestamp>,
     pub action: Box<wa::sync_action_value::RemoveRecentStickerAction>,
     pub from_full_sync: bool,
 }
@@ -2389,7 +2394,8 @@ pub struct RemoveRecentStickerUpdate {
 
 **Fields:**
 - `filehash` — Base64 SHA-256 of the decrypted sticker file (the recent entry's identity).
-- `timestamp` — When the change occurred on the originating device.
+- `timestamp`: The carried action time when present and representable, otherwise the local dispatch time.
+- `action_timestamp`: The carried action time without a fallback. `None` when absent or out of range, and `Some` of the epoch for an explicit zero.
 - `action.last_sticker_sent_ts` — Optional guard timestamp. When present, WhatsApp Web drops its local recent entry only if that entry is not newer. When `None`, the recent entry is dropped unconditionally.
 - `from_full_sync` — `true` while replaying the initial app state full sync.
 
@@ -2399,6 +2405,33 @@ Event::RemoveRecentStickerUpdate(update) => {
     println!("Recent sticker {} removed", update.filehash);
 }
 ```
+
+### NoteEditUpdate
+
+**Emitted:** When a WhatsApp Business contact note is created, edited, or deleted on a linked device (`note_edit` app state action).
+
+```rust
+#[derive(Debug, Clone, Serialize, bon::Builder)]
+#[non_exhaustive]
+pub struct NoteEditUpdate {
+    pub id: String,
+    pub timestamp: Timestamp,
+    pub action_timestamp: Option<Timestamp>,
+    pub action: Box<wa::sync_action_value::NoteEditAction>,
+    pub from_full_sync: bool,
+}
+```
+
+**Fields:**
+- `id`: The note identifier from the mutation index. It is not a JID.
+- `timestamp`: The carried action time when present and representable, otherwise the local dispatch time.
+- `action_timestamp`: The carried action time without a fallback. `None` when absent or out of range, and `Some` of the epoch for an explicit zero.
+- `action`: The note fields, including the chat JID, the note content and the `deleted` flag.
+- `from_full_sync` — `true` while replaying the initial app state full sync.
+
+<Note>
+Deletion is a `Set` mutation with `action.deleted == Some(true)`, not a syncd `Remove`. Check that flag rather than assume the event always describes a live note. A `Set` without a note action is malformed and emits nothing. This event is receive-only. The SDK exposes no send API for contact note edits.
+</Note>
 
 ### FavoritesUpdate
 
@@ -2793,7 +2826,7 @@ pub struct ClientExpirationChanged {
 <Note>
 This is **notice, not an instruction**. The client keeps connecting until the server actually refuses it — the stanza is about the *build*, not the current connection — so whether to ship a newer version or alert an operator is the consumer's call; this library never disconnects on its own because of it.
 
-The recorded deadline is never sooner than **three days** out, even when the server's own answer is more abrupt (`t` at or before now) — a server that says "now" still has to leave a window in which the build can be replaced. The raw `t` is only acted on when it's sooner than the `expires_at` already stored — a `t` at or after that is treated as a stale retransmit or a host that hasn't caught up, and is ignored rather than granted as an extension. That gate gets re-evaluated against "now" each time, though, so it does *not* mean the stored deadline can only move earlier over time: a server that keeps resending the same already-elapsed `t` keeps clearing the gate (it stays "sooner than stored") and each acceptance re-floors three days out from the new "now" — pushing the stored deadline later each time even though `t` itself never changed. A dated deadline in the future, by contrast, settles once stored: restating it no longer clears the gate, so repeats change nothing and dispatch nothing. See [`ServerClientExpiration` and its decision rule](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/store/device.rs) for the persisted record and the full decision rule.
+The recorded deadline is never sooner than **three days** out, even when the server's own answer is more abrupt (`t` at or before now) — a server that says "now" still has to leave a window in which the build can be replaced. The raw `t` is only acted on when it's sooner than the `expires_at` already stored — a `t` at or after that is treated as a stale retransmit or a host that hasn't caught up, and is ignored rather than granted as an extension. That gate gets re-evaluated against "now" each time, though, so it does *not* mean the stored deadline can only move earlier over time: a server that keeps resending the same already-elapsed `t` keeps clearing the gate (it stays "sooner than stored") and each acceptance re-floors three days out from the new "now" — pushing the stored deadline later each time even though `t` itself never changed. A dated deadline in the future, by contrast, settles once stored: restating it no longer clears the gate, so repeats change nothing and dispatch nothing. See [`ServerClientExpiration` and its decision rule](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/store/device.rs) for the persisted record and the full decision rule.
 </Note>
 
 **Example:**
@@ -3756,6 +3789,40 @@ Chat-action payloads exposing `action_timestamp: Option<Timestamp>` distinguish 
 
 ## LabelSublistUpdate
 
-On [v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/types/events.rs), apply `Event::LabelSublistUpdate` idempotently by `(predefined_id, chat_jid)`. `LabelSublistChange::Upsert { sub_list_id }` replaces an entry and `Remove` deletes it. Keep a fallback arm because the change enum is non-exhaustive. Unknown signed numeric IDs are retained; zero is a value, not a removal.
+On [v0.9.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/types/events.rs), apply `Event::LabelSublistUpdate` idempotently by `(predefined_id, chat_jid)`. `LabelSublistChange::Upsert { sub_list_id }` replaces an entry and `Remove` deletes it. Keep a fallback arm because the change enum is non-exhaustive. Unknown signed numeric IDs are retained; zero is a value, not a removal.
 
 This event does not assign the parent label, reorder lists or describe computed AI handoff filters. The SDK has no sublist membership store and does not synthesize removals from a deleted parent or an omitted snapshot entry. Persist membership in your own store. Preserve `action_timestamp: Option<Timestamp>` and `from_full_sync` separately; `false` can include recovery/replay and does not certify live traffic.
+
+## Scheduled message events
+
+`Event::ScheduledMessageRevealed` tells you that the server released the key for an incoming scheduled message. It carries `reveal_key_id`, the reveal key itself, an optional `chat` and an optional `scheduled_at` in Unix seconds. Treat the reveal key as secret account data and keep it out of logs.
+
+Duplicates are possible because the SDK cannot tell whether handling of a first copy finished and committed. The SDK does not deduplicate this event. Deduplicate on `reveal_key_id` after the revealed message is durably stored, and drop your retained envelope only then. To open the retained message, call `scheduled_message()` on the inbound message you kept and then `open()` with the reveal key from the event. `scheduled_metadata()` on the same inbound message returns the inline schedule when its reveal key ID matches the envelope.
+
+`Event::ScheduledMessagePosted` reports the outcome of publishing an outgoing scheduled message. It carries `reveal_key_id` and a server `status` string. Unknown status values stay verbatim, and `was_posted()` returns `true` only for the status `SUCCESS`. Duplicates are possible, and a later event for the same reveal key ID can carry a different status. Treat a changed status as new information, not a duplicate. Deduplicate on `reveal_key_id` plus status after you durably record the outcome. Match this event to your schedule record by reveal key ID when you reconcile an uncertain publish acknowledgement. See [schedule a message](/api/send#schedule-a-message).
+
+Both typed events arrive before their raw `Event::MexNotification` twins when a handler is registered for the typed kind. Raw MEX dispatch stays unchanged.
+
+## Chat theme updates
+
+`Event::ChatThemeUpdate` reports that a participant set or cleared a DM or group shared theme. It carries the `chat`, the `sender`, the protocol `message_id`, the stanza `timestamp`, an optional `setting_timestamp_ms`, a `clear_theme` flag, the new `theme` and `is_from_me`. `theme` is `None` on a clear, and also when the setting carried no usable color scheme or wallpaper.
+
+The SDK keeps no theme state of its own. Applying the theme, ordering competing changes by `setting_timestamp_ms` when it is present, and persisting the result are your job. The event arrives in addition to the `Event::Messages` event that carries the protocol message, never instead of it. When a theme carries only one half, deciding whether the other half survives is also your job. See [shared chat theme](/api/chat-actions#shared-chat-theme).
+
+## Business agent and assignment events
+
+`Event::DeviceAgentUpdate` reports a linked business agent change. It carries the `agent_id`, the full `agent` when one remains, and `from_full_sync`. The `agent` is `None` only on a hard removal. A soft-deleted agent still arrives as an agent record with `deleted` set.
+
+`Event::ChatAssignmentUpdate` reports that a chat gained or lost its agent. It carries the `chat_jid`, an optional `agent_id` and `from_full_sync`. `agent_id` is `None` on an unassignment. Reads through `client.chat_assignments()` reflect the synced `regular` collection only, so treat both events and reads as observations of that synced set. See [chat assignments](/api/business#chat-assignments).
+
+## Username events
+
+Message envelopes and blocklist entries can now carry the sender username. Read it with `info.sender_username()` on an inbound message, and with `info.recipient_username()` for the peer on your own one-to-one message synced from another device. Each value is the bare handle without the display-only `@`, and `None` means the envelope carried no username.
+
+Three MEX notifications also arrive as typed events before their raw `Event::MexNotification` twins. Register interest in the typed kind to receive the parsed event. Raw dispatch stays unchanged when you do not, and stays unchanged alongside the typed event when you do.
+
+- `Event::UsernameSet` carries the account `lid`, the new bare `username`, and optional `from`, `stanza_id` and `offline` fields.
+- `Event::UsernameDelete` carries the account `lid`, an optional server-supplied `display_name`, and the same optional source fields.
+- `Event::OwnUsernameUpdate` carries this account's `lid` and an optional `info` value with `username`, `state`, `key` and `context` fields. This event fires only when the notification names your own LID. `info` is `None` when the server left it out, and `mex().get_username()` fetches the settings in that case. A `None` username or key in `info` means that setting was removed.
+
+See [MEX](/api/mex#username-events) and [contacts](/api/contacts#find_by_username).

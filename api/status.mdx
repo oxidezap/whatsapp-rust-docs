@@ -4,7 +4,7 @@ description: Post status content and keep message IDs separate from operation st
 ---
 
 <Note>
-These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
+These examples target [whatsapp-rust 0.9.0](https://docs.rs/whatsapp-rust/0.9.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Post content
@@ -60,4 +60,4 @@ Pass the same recipient list used by the original post so the revoke reaches tha
 Use `client.send_reaction(&inbound.message_ref()?, emoji)` so the source owner and status metadata are retained. `client.send_reaction_raw` is the explicit raw interoperability path; consult its source for the exact owner/key arguments.
 
 ## Source reference
-[Status options, audience and operations](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/status.rs) · [Typed status reactions](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/src/features/reaction.rs)
+[Status options, audience and operations](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/status.rs) · [Typed status reactions](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/src/features/reaction.rs)

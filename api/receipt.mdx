@@ -198,6 +198,40 @@ The value is populated from a background call to [`fetch_privacy_settings`](/api
 
 ---
 
+## ReceiptVisibility
+
+The ordinary methods derive the receipt form from the account `readreceipts` privacy. Use the `_with_visibility` variants when your own read of that setting, or your own product choice, should decide instead.
+
+- `mark_message_read_with_visibility(&MessageRef, ReceiptVisibility)`
+- `mark_message_played_with_visibility(&MessageRef, ReceiptVisibility)`
+- `mark_as_read_with_visibility(chat, sender, message_ids, ReceiptVisibility)`
+- `mark_as_played_with_visibility(chat, sender, message_ids, ReceiptVisibility)`
+
+```rust
+use whatsapp_rust::{Client, MessageRef, ReceiptVisibility};
+
+async fn mark_read_quietly(
+    client: &Client,
+    target: &MessageRef<'_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    client
+        .mark_message_read_with_visibility(target, ReceiptVisibility::SelfOnly)
+        .await?;
+    Ok(())
+}
+```
+
+`ReceiptVisibility` is non-exhaustive and defaults to `AccountPrivacy`. Both forms mark the messages read on your own devices. They differ in who else learns about the receipt.
+
+| Destination | `AccountPrivacy` | `Visible` | `SelfOnly` |
+| --- | --- | --- | --- |
+| Direct chat | `*-self` while `readreceipts` is `none`, else visible | visible | `*-self` |
+| Group | visible | visible | `*-self` |
+| Status, broadcast list | `*-self` while `readreceipts` is `none`, else visible | visible | `*-self` |
+| Newsletter | `*-self` | `*-self` | `*-self` |
+
+`Visible` tells the sender whatever the stored privacy says. Use it only when your caller has already decided that choice from its own read of the privacy setting. `SelfOnly` tells only your own devices in every chat. For a group that matches Baileys behavior rather than WA Web behavior, so choose it deliberately for group reads. A newsletter always takes the `-self` form under every variant.
+
 ## send_delivery_receipt (Internal)
 
 Sends a delivery receipt to the sender of a message.
@@ -615,6 +649,6 @@ Use `parse` and `as_wire_str` for protocol values such as `read-self` and `deliv
 
 ## Status receipt identity
 
-On [v0.8.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/wacore/src/types/events.rs), `Receipt.source.sender` identifies the receipt actor, not the referenced post's author. The chat stays `status@broadcast`; the participant identifies the actor and an explicit recipient identifies the post author. `is_from_me` describes our receipt, not our post. Own reads and plays use the corresponding `ReadSelf` or `PlayedSelf` receipt type.
+On [v0.9.0](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/wacore/src/types/events.rs), `Receipt.source.sender` identifies the receipt actor, not the referenced post's author. The chat stays `status@broadcast`; the participant identifies the actor and an explicit recipient identifies the post author. `is_from_me` describes our receipt, not our post. Own reads and plays use the corresponding `ReadSelf` or `PlayedSelf` receipt type.
 
 For a simple Status receipt without a `<participants>` child, an absent or invalid participant retains the broadcast sender fallback without an alias. Aggregated receipts instead emit each `<user>` JID as the sender and do not populate the stanza-level recipient. The SDK does not fill missing aliases or post authors from cached identities. Keep these roles separate when correlating receipts to persisted Status posts.

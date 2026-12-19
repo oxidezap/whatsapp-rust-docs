@@ -4,7 +4,7 @@ description: Add whatsapp-rust to your Rust project
 ---
 
 <Note>
-These examples use the [v0.8.0 release](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.8.0). For existing applications, see [upgrade from v0.7.0](/guides/rust-api-migration).
+These examples use the [v0.9.0 release](https://github.com/oxidezap/whatsapp-rust/releases/tag/v0.9.0). For existing applications, see [upgrade from v0.8.0](/guides/rust-api-migration).
 </Note>
 
 ## Prerequisites
@@ -24,13 +24,13 @@ Add the published SDK and Tokio:
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = "0.8"
+whatsapp-rust = "0.9"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
 The SDK re-exports `wacore`, `wacore_binary`, `waproto`, and the bundled adapters when their features are enabled. Use `whatsapp_rust::prelude::*` for bot and message examples. Import protobuf traits and container types from `whatsapp_rust::protobuf` or the prelude. Use `whatsapp_rust::Timestamp` for SDK timestamps.
 
-If you depend on the sub-crates directly, align them with the SDK's 0.8 release line. See [protobuf](/api/waproto) and [SDK errors](/api/errors).
+If you depend on the sub-crates directly, align them with the SDK's 0.9 release line. See [protobuf](/api/waproto) and [SDK errors](/api/errors).
 
 ## Feature flags
 
@@ -45,6 +45,8 @@ whatsapp-rust supports several optional features:
 | `sqlite-storage` | SQLite storage backend (the `SqliteStore` and its Diesel-backed schema) | ✅ Yes |
 | `sqlite-storage-bundled` | Compile and statically link SQLite from source via `libsqlite3-sys/bundled`. Implies `sqlite-storage`. Disable it when your binary already links another SQLite (`libsql-ffi`, `sqlcipher`, custom amalgamation) to avoid duplicate `sqlite3_*` symbols at link time | ✅ Yes |
 | `signal` | Unix signal handling (graceful shutdown on SIGTERM/Ctrl+C) | ✅ Yes |
+| `ring` | Selects `ring` as the rustls crypto provider for the bundled Tokio transport and ureq HTTP client. Keep it when you disable default features and compose your own feature set | ✅ Yes |
+| `aws-lc-rs` | Selects `aws-lc-rs` as the rustls crypto provider for the bundled Tokio transport and ureq HTTP client. It takes precedence over `ring` when both features are enabled | ❌ No |
 | `tracing` | Emit `tracing` spans/events across connect, send, receive, IQ, app state, pairing, media, and session flows. See [Observability](/advanced/observability) | ❌ No |
 | `tracing-pii` | Render raw phone numbers in `tracing` fields instead of redacted `pn#<token>`. Local debugging only — never enable in production | ❌ No |
 | `metrics` | Emit `wa_*` counters, histograms, and gauges through the [`metrics`](https://docs.rs/metrics) facade for Prometheus/OTLP dashboards. See [Metrics](/advanced/metrics) | ❌ No |
@@ -69,6 +71,10 @@ whatsapp-rust supports several optional features:
 | `debug-snapshots` | Debug protocol snapshots | ❌ No |
 
 <Warning>
+  **Change in 0.9.0:** if you build with `default-features = false`, the bundled HTTP and WebSocket adapters select no rustls crypto provider until you pick one. Enable `ring` or `aws-lc-rs`, or install a process-wide rustls provider in your application. Default builds already enable `ring` and need no change.
+</Warning>
+
+<Warning>
   **Change in 0.8.0:** enable `passkey` explicitly if you use passkey linking — it's now opt-in and off by default, where earlier versions compiled it into every build. Add `features = ["passkey"]` before upgrading — see the row above.
 </Warning>
 
@@ -90,7 +96,7 @@ For the SDK browser profile, disable default features and enable `whatsapp-rust/
 
 ```toml Cargo.toml
 [dependencies]
-wacore = { version = "0.8", default-features = false, features = ["js"] }
+wacore = { version = "0.9", default-features = false, features = ["js"] }
 ```
 
 <Note>
@@ -98,7 +104,7 @@ wacore = { version = "0.8", default-features = false, features = ["js"] }
 
   ```toml Cargo.toml
   [dependencies]
-  whatsapp-rust = { version = "0.8", default-features = false, features = ["js", "voip-mlow"] }
+  whatsapp-rust = { version = "0.9", default-features = false, features = ["js", "voip-mlow"] }
   ```
 </Note>
 
@@ -116,7 +122,7 @@ Use `serde-deserialize` alone to save and reload JSON with the standard protobuf
 
 ```toml Cargo.toml
 [dependencies]
-waproto = { version = "0.8", features = ["serde-snake-case"] }
+waproto = { version = "0.9", features = ["serde-snake-case"] }
 ```
 
 The `whatsapp-rust-sqlite-storage` crate has its own feature flags:
@@ -133,13 +139,14 @@ To keep the `SqliteStore` while linking against your own SQLite, disable default
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { version = "0.8", default-features = false, features = [
+whatsapp-rust = { version = "0.9", default-features = false, features = [
     "sqlite-storage",
     "tokio-transport",
     "tokio-runtime",
     "tokio-native",
     "ureq-client",
     "signal",
+    "ring",
 ] }
 ```
 
@@ -149,7 +156,7 @@ If you depend on `whatsapp-rust-sqlite-storage` directly, the same rule applies 
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust-sqlite-storage = { version = "0.8", default-features = false }
+whatsapp-rust-sqlite-storage = { version = "0.9", default-features = false }
 ```
 
 <Note>
@@ -196,7 +203,7 @@ For `wasm32-unknown-unknown`, `-Ctarget-feature=+simd128` is safe to add if ever
 
 ## 32-bit target support
 
-The portable core uses `portable-atomic` where 64-bit atomics need a software fallback. Target support depends on the runtime, TLS, media and storage adapters you select. Use the [v0.8.0 support matrix](https://github.com/oxidezap/whatsapp-rust/blob/v0.8.0/agent_docs/support.md) to distinguish verified profiles from experimental targets.
+The portable core uses `portable-atomic` where 64-bit atomics need a software fallback. Target support depends on the runtime, TLS, media and storage adapters you select. Use the [v0.9.0 support matrix](https://github.com/oxidezap/whatsapp-rust/blob/v0.9.0/agent_docs/support.md) to distinguish verified profiles from experimental targets.
 
 ## Custom features example
 
@@ -204,7 +211,7 @@ If you want to use only specific features:
 
 ```toml Cargo.toml
 [dependencies]
-whatsapp-rust = { version = "0.8", default-features = false, features = ["sqlite-storage", "tokio-transport"] }
+whatsapp-rust = { version = "0.9", default-features = false, features = ["sqlite-storage", "tokio-transport", "ring"] }
 ```
 
 ## Verify installation
@@ -236,10 +243,10 @@ whatsapp-rust ships a pre-built multi-arch image to GHCR and includes a Dockerfi
 Pull from GitHub Container Registry — a single manifest resolves to `linux/amd64` or `linux/arm64` automatically based on the host:
 
 ```bash
-docker pull ghcr.io/oxidezap/whatsapp-rust:0.8.0
+docker pull ghcr.io/oxidezap/whatsapp-rust:0.9.0
 ```
 
-Tagged releases are also available (e.g. `ghcr.io/oxidezap/whatsapp-rust:0.8.0`). The image is published on every push to `main`, on `v*` tags, and can be triggered manually via the Actions tab.
+Tagged releases are also available (e.g. `ghcr.io/oxidezap/whatsapp-rust:0.9.0`). The image is published on every push to `main`, on `v*` tags, and can be triggered manually via the Actions tab.
 
 ### Build from source
 
@@ -260,13 +267,13 @@ The build process:
 Use a **named volume** for `/data`. The container runs as uid 65532 and a named volume inherits that ownership automatically, so the SQLite database stays writable without extra setup:
 
 ```bash
-docker run -v whatsapp-data:/data ghcr.io/oxidezap/whatsapp-rust:0.8.0
+docker run -v whatsapp-data:/data ghcr.io/oxidezap/whatsapp-rust:0.9.0
 ```
 
 For pair code authentication, pass the `--phone` flag:
 
 ```bash
-docker run -v whatsapp-data:/data ghcr.io/oxidezap/whatsapp-rust:0.8.0 --phone 15551234567
+docker run -v whatsapp-data:/data ghcr.io/oxidezap/whatsapp-rust:0.9.0 --phone 15551234567
 ```
 
 <Note>

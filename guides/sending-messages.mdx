@@ -4,7 +4,7 @@ description: Send content, preserve target identity and use request objects when
 ---
 
 <Note>
-These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
+These examples target [whatsapp-rust 0.9.0](https://docs.rs/whatsapp-rust/0.9.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Send text or protobuf content
@@ -102,6 +102,10 @@ async fn album(client: &Client, chat: &Jid, images: Vec<wa::Message>) -> Result<
 Prepare 512×512 WebP stickers and a cover with `wacore::sticker_pack::create_sticker_pack_zip`. Upload the ZIP as `MediaType::StickerPack`, then the JPEG thumbnail as `StickerPackThumbnail` with the ZIP upload's same media key. Build the content with `build_sticker_pack_message` and send it through the ordinary pipeline. Uploading and sending are separate operations.
 
 See [media handling](/guides/media-handling) and the pinned core helper for exact metadata and upload projections.
+
+## Schedule a message for later
+
+Use `client.scheduled().prepare(...)` for a text, photo or video message in a DM or group, persist the record it returns in your own store, and only then publish it. `publish()` reports an acknowledgement, and an uncertain outcome needs reconciliation from your record before you prepare a replacement. Unschedule with the original own-message reference and the reveal key ID from your record. See [schedule a message](/api/send#schedule-a-message) for the acknowledgement handling and the time window.
 
 ## Quoted replies
 

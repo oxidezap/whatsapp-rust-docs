@@ -4,7 +4,7 @@ description: Create a group and choose the least expensive projection for each t
 ---
 
 <Note>
-These examples target [whatsapp-rust 0.8.0](https://docs.rs/whatsapp-rust/0.8.0/whatsapp_rust/). See [installation](/installation) for features and setup.
+These examples target [whatsapp-rust 0.9.0](https://docs.rs/whatsapp-rust/0.9.0/whatsapp_rust/). See [installation](/installation) for features and setup.
 </Note>
 
 ## Build a group input
@@ -36,6 +36,8 @@ Use validated `GroupDescription` with `PreviousDescription::Resolve` when you do
 ## Handle participant results and history separately
 
 Inspect each member result after adding, removing or changing admin roles. For history sharing, retain the prepared replay handle and call `deliver_prepared_history_share` again after cancellation. Use `retry_group_history` with a token from a retryable outcome; do not repeat the participant mutation. Cancellation can occur between remote operations; it does not roll them back.
+
+To share history with members who already joined, supply the messages from your own storage to `share_group_history_with_members`. The SDK rechecks server join times, current props and your sharing permission before delivery, and reports a skipped outcome when a receiver is not eligible. See [share history after join](/api/groups#share-history-after-join).
 
 ## Look up pictures explicitly
 
